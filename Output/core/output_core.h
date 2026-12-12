@@ -64,7 +64,7 @@ gboolean output_core_start(output_core *core, int buffer_size,
 			   int prebuffer_size, int reserve, int chunk_size,
 			   gboolean realtime, gboolean start_thread);
 void output_core_stop(output_core *core);
-void output_core_drain(output_core *core);
+gboolean output_core_drain(output_core *core);
 
 int output_core_is_going(output_core *core);
 int output_core_bytes_per_second(OutputSampleKind kind, int rate, int channels);

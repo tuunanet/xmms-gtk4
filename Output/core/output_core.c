@@ -153,10 +153,10 @@ void output_core_stop(output_core *core)
 	core->wr_index = 0;
 }
 
-void output_core_drain(output_core *core)
+gboolean output_core_drain(output_core *core)
 {
 	if (!core)
-		return;
+		return FALSE;
 
 	core->prebuffer = FALSE;
 	core->remove_prebuffer = FALSE;
@@ -165,11 +165,14 @@ void output_core_drain(output_core *core)
 	{
 		while (output_core_ring_used(core) > 0 && core->going)
 			output_core_pump_once(core);
-		return;
+	}
+	else
+	{
+		while (output_core_ring_used(core) > 0 && core->going)
+			g_usleep(1000);
 	}
 
-	while (output_core_ring_used(core) > 0 && core->going)
-		g_usleep(1000);
+	return output_core_ring_used(core) == 0;
 }
 
 int output_core_is_going(output_core *core)

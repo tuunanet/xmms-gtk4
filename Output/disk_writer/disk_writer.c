@@ -312,7 +312,8 @@ static void disk_close(void)
 	if (core)
 	{
 		output_core_pause(core, FALSE);
-		output_core_drain(core);
+		if (!output_core_drain(core))
+			g_warning("disk_writer: drain failed; output truncated");
 		output_core_stop(core);
 		written = output_core_output_bytes(core);
 		output_core_destroy(core);
