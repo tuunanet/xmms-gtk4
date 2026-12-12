@@ -24,12 +24,15 @@ typedef struct
 	gint es_position;
 	gboolean es_isdragging;
 	gint es_drag_y;
+	gint es_band;
 }
 EqSlider;
 
-EqSlider *create_eqslider(GList ** wlist, cairo_surface_t * parent, gint x, gint y);
+EqSlider *create_eqslider(GList ** wlist, cairo_surface_t * parent, gint x,
+			  gint y, gint band);
 void eqslider_set_position(EqSlider * es, gfloat pos);
 gfloat eqslider_get_position(EqSlider * es);
 void eqslider_scroll(EqSlider * es, gint dir);
+void eqslider_nudge(EqSlider * es, gfloat delta);
 
 #endif

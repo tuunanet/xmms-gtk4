@@ -33,25 +33,14 @@ GList *equalizerwin_wlist = NULL;
 
 static EqPresetStore *equalizer_presets = NULL;
 
-static void equalizerwin_apply_values(gfloat preamp,
-				      const gfloat bands[EQP_BANDS])
-{
-	gint i;
-
-	eqslider_set_position(equalizerwin_preamp, preamp);
-	for (i = 0; i < EQP_BANDS; i++)
-		eqslider_set_position(equalizerwin_bands[i], bands[i]);
-	equalizerwin_eq_changed();
-}
-
 static void equalizerwin_capture_values(gfloat * preamp,
 					gfloat bands[EQP_BANDS])
 {
 	gint i;
 
-	*preamp = eqslider_get_position(equalizerwin_preamp);
+	*preamp = cfg.equalizer_preamp;
 	for (i = 0; i < EQP_BANDS; i++)
-		bands[i] = eqslider_get_position(equalizerwin_bands[i]);
+		bands[i] = cfg.equalizer_bands[i];
 }
 
 void equalizerwin_set_shape_mask(void)
@@ -149,7 +138,7 @@ static void eq_connect_events(SkinnedWindow * sw, GtkWidget * window,
 	ui.store = equalizer_presets;
 	ui.anchor = area;
 	ui.parent = GTK_WINDOW(window);
-	ui.apply = equalizerwin_apply_values;
+	ui.apply = equalizerwin_set_values;
 	ui.capture = equalizerwin_capture_values;
 	eqpresets_ui_attach(&ui);
 
@@ -240,30 +229,7 @@ void equalizerwin_load_auto_preset(gchar * filename)
 	if (eqp_store_load_auto(equalizer_presets, filename,
 				cfg.eqpreset_extension, cfg.eqpreset_default_file,
 				&preamp, bands))
-		equalizerwin_apply_values(preamp, bands);
-}
-
-void equalizerwin_set_preamp(gfloat preamp)
-{
-	eqslider_set_position(equalizerwin_preamp, preamp);
-	equalizerwin_eq_changed();
-}
-
-void equalizerwin_set_band(gint band, gfloat value)
-{
-	g_return_if_fail(band >= 0 && band < 10);
-	eqslider_set_position(equalizerwin_bands[band], value);
-}
-
-gfloat equalizerwin_get_preamp(void)
-{
-	return eqslider_get_position(equalizerwin_preamp);
-}
-
-gfloat equalizerwin_get_band(gint band)
-{
-	g_return_val_if_fail(band >= 0 && band < 10, 0);
-	return eqslider_get_position(equalizerwin_bands[band]);
+		equalizerwin_set_values(preamp, bands);
 }
 
 void equalizerwin_record_position(void)

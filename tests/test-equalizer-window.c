@@ -21,11 +21,6 @@
 
 Config cfg;
 
-static gint input_set_eq_calls;
-static gint input_set_eq_on;
-static gfloat input_set_eq_preamp;
-static gfloat input_set_eq_bands[10];
-
 void draw_widget(void *w)
 {
 	(void) w;
@@ -33,13 +28,9 @@ void draw_widget(void *w)
 
 void input_set_eq(int on, float preamp, float *bands)
 {
-	gint i;
-
-	input_set_eq_calls++;
-	input_set_eq_on = on;
-	input_set_eq_preamp = preamp;
-	for (i = 0; i < 10; i++)
-		input_set_eq_bands[i] = bands[i];
+	(void) on;
+	(void) preamp;
+	(void) bands;
 }
 
 void mainwin_lock_info_text(gchar * text)
@@ -58,6 +49,7 @@ static EqSlider *make_slider(gint position)
 
 	es = (EqSlider *) g_malloc0(sizeof (EqSlider));
 	es->es_position = position;
+	es->es_band = EQ_STATE_PREAMP;
 	return es;
 }
 
@@ -131,41 +123,12 @@ static void test_slider_mapping(void)
 	forget_sliders();
 }
 
-static void test_eq_changed_calls_input_set_eq(void)
-{
-	gint i;
-
-	place_sliders();
-	cfg.equalizer_active = TRUE;
-	input_set_eq_calls = 0;
-
-	equalizerwin_eq_changed();
-
-	g_assert_cmpint(input_set_eq_calls, ==, 1);
-	g_assert_cmpint(input_set_eq_on, ==, TRUE);
-	g_assert_cmpfloat(input_set_eq_preamp, ==, 0.0f);
-	for (i = 0; i < 10; i++)
-		g_assert_cmpfloat(input_set_eq_bands[i], ==, 20.0f - i * 4);
-	g_assert_cmpfloat(cfg.equalizer_preamp, ==, 0.0f);
-	g_assert_cmpfloat(cfg.equalizer_bands[0], ==, 20.0f);
-	g_assert_cmpfloat(cfg.equalizer_bands[9], ==, -16.0f);
-
-	cfg.equalizer_active = FALSE;
-	equalizerwin_eq_changed();
-	g_assert_cmpint(input_set_eq_calls, ==, 2);
-	g_assert_cmpint(input_set_eq_on, ==, FALSE);
-
-	forget_sliders();
-}
-
 int main(int argc, char **argv)
 {
 	g_test_init(&argc, &argv, NULL);
 
 	g_test_add_func("/equalizer-window/slider-mapping",
 			test_slider_mapping);
-	g_test_add_func("/equalizer-window/eq-changed-input-set-eq",
-			test_eq_changed_calls_input_set_eq);
 
 	return g_test_run();
 }

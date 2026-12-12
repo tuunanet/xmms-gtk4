@@ -333,7 +333,8 @@ Implications:
 - Only inputs that implement `set_eq` actually filter audio (classically
   mpg123). Others may ignore it.
 - EQ state is pushed when a track starts (`playlist_play`) and when the user
-  moves sliders (`equalizerwin_eq_changed` → `input_set_eq`).
+  moves sliders (`equalizerwin_set_band` / `equalizerwin_set_preamp` →
+  `input_set_eq`).
 - Because EQ is decoder-side, it is **not** visible to the Effect chain and
   does not appear in the ALSA conversion path.
 

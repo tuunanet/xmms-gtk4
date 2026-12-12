@@ -62,7 +62,7 @@ invalidPrintfArgType_sint:xmms/bmp.c:195 # legacy warning
 invalidPrintfArgType_sint:xmms/bmp.c:249 # legacy warning
 invalidPrintfArgType_sint:xmms/bmp.c:258 # legacy warning
 memleak:xmms/dock.c:501 # legacy error
-negativeIndex:xmms/eq_slider.c:84 # legacy warning
+negativeIndex:xmms/eq_slider.c:89 # legacy warning
 signConversion:xmms/fft.c:120 # legacy warning
 signConversion:xmms/fft.c:121 # legacy warning
 invalidPrintfArgType_sint:xmms/fft.c:125 # legacy warning

@@ -17,34 +17,39 @@
  */
 #include "xmms.h"
 
+#include "eq_state.h"
+
+static void eqslider_commit(EqSlider * es)
+{
+	gfloat value = eq_position_to_value(es->es_position);
+
+	if (es->es_band == EQ_STATE_PREAMP)
+		equalizerwin_set_preamp(value);
+	else
+		equalizerwin_set_band(es->es_band, value);
+}
+
 void eqslider_set_position(EqSlider * es, gfloat pos)
 {
-	es->es_position = 25 - (int) ((pos * 25.0) / 20.0);
-	if (es->es_position < 0)
-		es->es_position = 0;
-	if (es->es_position > 50)
-		es->es_position = 50;
-	if (es->es_position >= 24 && es->es_position <= 26)
-		es->es_position = 25;
+	es->es_position = eq_value_to_position(pos);
 	draw_widget(es);
 }
 
 void eqslider_scroll(EqSlider * es, gint dir)
 {
-	es->es_position += dir * 2;
-	if (es->es_position < 0)
-		es->es_position = 0;
-	if (es->es_position > 50)
-		es->es_position = 50;
-	if (es->es_position >= 24 && es->es_position <= 26)
-		es->es_position = 25;
-	equalizerwin_eq_changed();
-	draw_widget(es);
+	es->es_position = eq_position_clamp(es->es_position + dir * 2);
+	eqslider_commit(es);
+}
+
+void eqslider_nudge(EqSlider * es, gfloat delta)
+{
+	es->es_position = eq_value_to_position(eqslider_get_position(es) + delta);
+	eqslider_commit(es);
 }
 
 gfloat eqslider_get_position(EqSlider * es)
 {
-	return 20.0 - (((gfloat) es->es_position * 20.0) / 25.0);
+	return eq_position_to_value(es->es_position);
 }
 
 void eqslider_draw(Widget * w)
@@ -101,34 +106,22 @@ void eqslider_button_press_cb(GtkWidget * w, WidgetEvent * event, gpointer data)
 				es->es_drag_y = y - es->es_position;
 			else
 			{
-				es->es_position = y - 5;
+				es->es_position = eq_position_clamp(y - 5);
 				es->es_drag_y = 5;
-				if (es->es_position < 0)
-					es->es_position = 0;
-				if (es->es_position > 50)
-					es->es_position = 50;
-				if (es->es_position >= 24 && es->es_position <= 26)
-					es->es_position = 25;
-				equalizerwin_eq_changed();
+				eqslider_commit(es);
 			}
 			eqslider_set_mainwin_text(es);
 			draw_widget(es);
 		}
 		if (event->button == 4)
 		{
-			es->es_position -= 2;
-			if (es->es_position < 0)
-				es->es_position = 0;
-			equalizerwin_eq_changed();
-			draw_widget(es);
+			es->es_position = eq_position_clamp(es->es_position - 2);
+			eqslider_commit(es);
 		}
 		if (event->button == 5)
 		{
-			es->es_position += 2;
-			if (es->es_position > 50)
-				es->es_position = 50;
-			equalizerwin_eq_changed();
-			draw_widget(es);
+			es->es_position = eq_position_clamp(es->es_position + 2);
+			eqslider_commit(es);
 		}
 	}
 }
@@ -141,14 +134,8 @@ void eqslider_motion_cb(GtkWidget * w, WidgetEvent * event, gpointer data)
 	y = event->y - es->es_widget.y;
 	if (es->es_isdragging)
 	{
-		es->es_position = y - es->es_drag_y;
-		if (es->es_position < 0)
-			es->es_position = 0;
-		if (es->es_position > 50)
-			es->es_position = 50;
-		if (es->es_position >= 24 && es->es_position <= 26)
-			es->es_position = 25;
-		equalizerwin_eq_changed();
+		es->es_position = eq_position_clamp(y - es->es_drag_y);
+		eqslider_commit(es);
 		eqslider_set_mainwin_text(es);
 		draw_widget(es);
 	}
@@ -166,7 +153,8 @@ void eqslider_button_release_cb(GtkWidget * w, WidgetEvent * event, gpointer dat
 	}
 }
 
-EqSlider *create_eqslider(GList ** wlist, cairo_surface_t * parent, gint x, gint y)
+EqSlider *create_eqslider(GList ** wlist, cairo_surface_t * parent, gint x,
+			  gint y, gint band)
 {
 	EqSlider *es;
 
@@ -174,6 +162,7 @@ EqSlider *create_eqslider(GList ** wlist, cairo_surface_t * parent, gint x, gint
 	es->es_widget.parent = parent;
 	es->es_widget.x = x;
 	es->es_widget.y = y;
+	es->es_band = band;
 	es->es_widget.width = 14;
 	es->es_widget.height = 63;
 	es->es_widget.visible = TRUE;

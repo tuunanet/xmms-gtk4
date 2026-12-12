@@ -74,7 +74,7 @@ am_xmms_OBJECTS = bmp.$(OBJEXT) skin.$(OBJEXT) \
 	monostereo.$(OBJEXT) vis.$(OBJEXT) svis.$(OBJEXT) \
 	number.$(OBJEXT) playstatus.$(OBJEXT) playlist_list.$(OBJEXT) \
 	playlist_slider.$(OBJEXT) playlist_popup.$(OBJEXT) \
-	eq_graph.$(OBJEXT) eq_slider.$(OBJEXT) main.$(OBJEXT) \
+	eq_graph.$(OBJEXT) eq_slider.$(OBJEXT) eq_state.$(OBJEXT) main.$(OBJEXT) \
 	mainwin_menu.$(OBJEXT) mainwin_menu_build.$(OBJEXT) \
 	mainwin_config.$(OBJEXT) mainwin_window.$(OBJEXT) \
 	mainwin_events.$(OBJEXT) mainwin_dialogs.$(OBJEXT) \
@@ -384,6 +384,7 @@ playlist_slider.c playlist_slider.h \
 playlist_popup.c playlist_popup.h \
 eq_graph.c eq_graph.h \
 eq_slider.c eq_slider.h \
+eq_state.c eq_state.h \
 main.c main.h \
 main_internal.h \
 mainwin_menu.c mainwin_menu.h \
@@ -539,6 +540,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/effect.Po@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/eq_graph.Po@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/eq_slider.Po@am__quote@
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/eq_state.Po@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/equalizer.Po@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/eq_presets.Po@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/eq_presets_ui.Po@am__quote@

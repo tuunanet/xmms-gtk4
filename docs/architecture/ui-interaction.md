@@ -21,7 +21,7 @@ Primary sources:
 | Playlist window | [`xmms/playlistwin.c`](../../xmms/playlistwin.c) and `playlistwin_content.c`, `playlistwin_input.c`, `playlistwin_dialogs.c`, `playlistwin_menu.c`, `playlistwin_delete.c` |
 | Playlist model | [`xmms/playlist.c`](../../xmms/playlist.c) and `playlist_playback.c`, `playlist_load.c`, `playlist_sort.c`, `playlist_info.c`, `playlist_api.c` |
 | Model to view updates | [`xmms/playlist_notify.c`](../../xmms/playlist_notify.c) |
-| Equalizer window | [`xmms/equalizer.c`](../../xmms/equalizer.c) and `equalizer_window.c`, `equalizer_keys.c`, `eq_presets*.c`, `eq_configure.c` |
+| Equalizer window | [`xmms/equalizer.c`](../../xmms/equalizer.c) and `equalizer_window.c`, `equalizer_keys.c`, `eq_state.c`, `eq_presets*.c`, `eq_configure.c` |
 | Preferences | [`xmms/prefswin.c`](../../xmms/prefswin.c), `prefplugin*.c`, `prefs_options.c` |
 | Skins | [`xmms/skin.c`](../../xmms/skin.c) |
 | Window docking | [`xmms/dock.c`](../../xmms/dock.c) |
@@ -289,7 +289,7 @@ flowchart LR
 | Next / previous | `playlist_next()` / `prev()` | playlist position + play |
 | Seek | slider → `input_seek(ms)` | Input `seek` + output `flush` |
 | Volume / balance | `input_set_volume(l, r)` | Input override **or** Output volume |
-| Toggle EQ band | `equalizerwin_eq_changed()` → `input_set_eq` | Input `set_eq` if implemented |
+| Change EQ band | `equalizerwin_set_band()` / `set_preamp()` → `input_set_eq` | Input `set_eq` if implemented |
 | Change output plugin | prefs → `set_current_output_plugin` | next `open_audio` uses new vtable |
 | Enable effect/vis | prefs checkboxes | `enable_*_plugin` |
 | Show song title | `mainwin_set_info_text` / playlist info | filled by Input via `set_info` |
@@ -365,14 +365,14 @@ Balance works the same way: UI math in `mainwin_volume.c`, device control via
 sequenceDiagram
     participant U as User
     participant ES as eq_slider
-    participant EQ as equalizerwin_eq_changed
+    participant EQ as equalizerwin_set_band / set_preamp
     participant CFG as cfg.equalizer_*
     participant IN as input_set_eq
     participant IP as InputPlugin.set_eq
 
     U->>ES: drag band / preamp
-    ES->>EQ: equalizerwin_eq_changed()
-    EQ->>CFG: update bands
+    ES->>EQ: equalizerwin_set_band() / set_preamp()
+    EQ->>CFG: write clamped, snapped value
     EQ->>IN: input_set_eq(on, preamp, bands)
     IN->>IP: set_eq if non-NULL
 ```

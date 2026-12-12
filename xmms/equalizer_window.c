@@ -20,6 +20,7 @@
 #include "xmms.h"
 
 #include "eq_presets_ui.h"
+#include "eq_state.h"
 #include "equalizer_internal.h"
 
 static TButton *equalizerwin_on, *equalizerwin_auto;
@@ -77,22 +78,22 @@ void eq_paint_bg(SkinnedWindow * sw, cairo_t * cr)
 	}
 }
 
-void equalizerwin_eq_changed(void)
+static void equalizerwin_state_changed(gpointer data)
 {
-	int i;
+	gint i;
 
-	cfg.equalizer_preamp = eqslider_get_position(equalizerwin_preamp);
-	for (i = 0; i < 10; i++)
-		cfg.equalizer_bands[i] = eqslider_get_position(equalizerwin_bands[i]);
-	input_set_eq(cfg.equalizer_active, cfg.equalizer_preamp,
-		     cfg.equalizer_bands);
+	(void) data;
+
+	eqslider_set_position(equalizerwin_preamp, cfg.equalizer_preamp);
+	for (i = 0; i < EQ_STATE_BANDS; i++)
+		eqslider_set_position(equalizerwin_bands[i],
+				      cfg.equalizer_bands[i]);
 	draw_widget(equalizerwin_graph);
 }
 
 static void equalizerwin_on_pushed(gboolean toggled)
 {
-	cfg.equalizer_active = toggled;
-	equalizerwin_eq_changed();
+	equalizerwin_set_active(toggled);
 }
 
 static void equalizerwin_presets_pushed(void)
@@ -386,16 +387,20 @@ void equalizerwin_create_widgets(void)
 	equalizerwin_graph = create_eqgraph(&equalizerwin_wlist,
 					    equalizerwin_bg, 86, 17);
 	equalizerwin_preamp = create_eqslider(&equalizerwin_wlist,
-					      equalizerwin_bg, 21, 38);
+					      equalizerwin_bg, 21, 38,
+					      EQ_STATE_PREAMP);
 	eqslider_set_position(equalizerwin_preamp, cfg.equalizer_preamp);
-	for (i = 0; i < 10; i++)
+	for (i = 0; i < EQ_STATE_BANDS; i++)
 	{
 		equalizerwin_bands[i] = create_eqslider(&equalizerwin_wlist,
 							equalizerwin_bg,
-							78 + (i * 18), 38);
+							78 + (i * 18), 38,
+							i);
 		eqslider_set_position(equalizerwin_bands[i],
 				      cfg.equalizer_bands[i]);
 	}
+	eq_state_set_changed_func(equalizerwin_state_changed, NULL);
+	equalizerwin_set_values(cfg.equalizer_preamp, cfg.equalizer_bands);
 
 	equalizerwin_volume = create_hslider(&equalizerwin_wlist,
 					     equalizerwin_bg, 61, 4, 97, 8, 1,
