@@ -155,15 +155,14 @@ static void mainwin_jump_to_file_edit_real(GtkWidget * widget,
 {
 	char *key;
 	GtkListBox *clist;
-	GList *playlist;
+	GPtrArray *rows;
 	GPtrArray *entries;
-	gint songnr = 0, i;
+	gint i;
 	char *words[20];
 	gint nw = 0;
 	char *ptr;
+	guint r;
 
-	PL_LOCK();
-	playlist = get_playlist();
 	key = g_strdup(gtk_editable_get_text(GTK_EDITABLE(widget)));
 	clist = GTK_LIST_BOX(userdata);
 
@@ -195,21 +194,13 @@ static void mainwin_jump_to_file_edit_real(GtkWidget * widget,
 
 	entries = g_ptr_array_new_with_free_func(mainwin_list_entry_free);
 
-	while (playlist)
+	rows = playlist_snapshot_rows();
+	for (r = 0; r < rows->len; r++)
 	{
+		PlaylistRow *row = g_ptr_array_index(rows, r);
 		int match = 0;
-		char *title, *filename;
-
-		title = ((PlaylistEntry *) playlist->data)->title;
-		filename = ((PlaylistEntry *) playlist->data)->filename;
-
-		if (title)
-			;
-		else if (strchr(filename, '/'))
-			title = strrchr(filename, '/') + 1;
-		else
-			title = filename;
-
+		char *title = row->title;
+		char *filename = row->filename;
 
 		if (nw == 0 ||
 		    (nw == 1 && words[0][0] == '\0') ||
@@ -238,23 +229,17 @@ static void mainwin_jump_to_file_edit_real(GtkWidget * widget,
 		if (match)
 		{
 			MainwinListEntry *entry;
-			gint queue_pos;
 
-			queue_pos = playlist_get_queue_position((PlaylistEntry *) playlist->data);
 			entry = g_new0(MainwinListEntry, 1);
-			entry->pos = songnr;
-			entry->queue = queue_pos != -1 ?
-				g_strdup_printf("%i", queue_pos + 1) :
+			entry->pos = row->position;
+			entry->queue = row->queue_position != -1 ?
+				g_strdup_printf("%i", row->queue_position + 1) :
 				g_strdup(" ");
 			entry->title = g_strdup(title);
 			g_ptr_array_add(entries, entry);
 		}
-
-		songnr++;
-		playlist = playlist->next;
 	}
-
-	PL_UNLOCK();
+	playlist_rows_free(rows);
 
 	if (cfg.sort_jump_to_file)
 		g_ptr_array_sort(entries, mainwin_list_entry_compare);

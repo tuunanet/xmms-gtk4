@@ -106,7 +106,8 @@ static void notify_queue_locked(guint event)
 }
 
 /* Callers must not hold PL_LOCK: dispatch takes the widget lock, and the
- * list painter takes PL_LOCK, so notifying under PL_LOCK can deadlock. */
+ * list painter snapshots the playlist under PL_LOCK, so notifying under
+ * PL_LOCK can deadlock. */
 static void notify_queue(guint event)
 {
 	g_mutex_lock(&notify_mutex);

@@ -155,6 +155,52 @@ void playlist_delete_node(GList *node, gboolean *set_info_text, gboolean *restar
 	g_list_free_1(node);
 }
 
+gboolean playlist_move_selected_up(void)
+{
+	GList *node;
+	gboolean moved = FALSE;
+
+	PL_LOCK();
+	if (playlist && !((PlaylistEntry *) playlist->data)->selected)
+	{
+		for (node = playlist; node; node = g_list_next(node))
+		{
+			if (((PlaylistEntry *) node->data)->selected)
+			{
+				glist_moveup(node);
+				moved = TRUE;
+			}
+		}
+	}
+	PL_UNLOCK();
+
+	return moved;
+}
+
+gboolean playlist_move_selected_down(void)
+{
+	GList *node;
+	gboolean moved = FALSE;
+
+	PL_LOCK();
+	node = g_list_last(playlist);
+	if (node && !((PlaylistEntry *) node->data)->selected)
+	{
+		while (node)
+		{
+			if (((PlaylistEntry *) node->data)->selected)
+			{
+				glist_movedown(node);
+				moved = TRUE;
+			}
+			node = g_list_previous(node);
+		}
+	}
+	PL_UNLOCK();
+
+	return moved;
+}
+
 void playlist_delete_index(glong index)
 {
 	gboolean restart_playing = FALSE, set_info_text = FALSE;

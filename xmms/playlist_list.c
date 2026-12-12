@@ -23,6 +23,17 @@
 
 static BitmapFont *playlist_list_font = NULL;
 
+static void playlist_list_request_update(PlayList_List *pl)
+{
+	if (pl->pl_update_func)
+		pl->pl_update_func();
+}
+
+void playlist_list_set_update_func(PlayList_List *pl, void (*func)(void))
+{
+	pl->pl_update_func = func;
+}
+
 static void playlist_list_set_color(cairo_t *cr, const GdkRGBA *c)
 {
 	cairo_set_source_rgba(cr, c->red, c->green, c->blue, c->alpha);
@@ -36,7 +47,7 @@ static int playlist_list_auto_drag_down_func(gpointer data)
 	{
 		playlist_list_move_down(pl);
 		pl->pl_first++;
-		playlistwin_update_list();
+		playlist_list_request_update(pl);
 		return TRUE;
 
 	}
@@ -51,7 +62,7 @@ static int playlist_list_auto_drag_up_func(gpointer data)
 	{
 		playlist_list_move_up(pl);
 		pl->pl_first--;
-		playlistwin_update_list();
+		playlist_list_request_update(pl);
 		return TRUE;
 
 	}
@@ -60,26 +71,8 @@ static int playlist_list_auto_drag_up_func(gpointer data)
 
 void playlist_list_move_up(PlayList_List *pl)
 {
-	GList *list;
-
-	PL_LOCK();
-	if ((list = get_playlist()) == NULL)
-	{
-		PL_UNLOCK();
+	if (!playlist_move_selected_up())
 		return;
-	}
-	if (((PlaylistEntry *) list->data)->selected)
-	{
-		PL_UNLOCK();
-		return;
-	}
-	while (list)
-	{
-		if (((PlaylistEntry *) list->data)->selected)
-			glist_moveup(list);
-		list = g_list_next(list);
-	}
-	PL_UNLOCK();
 	if (pl->pl_prev_selected != -1)
 		pl->pl_prev_selected--;
 	if (pl->pl_prev_min != -1)
@@ -90,26 +83,8 @@ void playlist_list_move_up(PlayList_List *pl)
 
 void playlist_list_move_down(PlayList_List *pl)
 {
-	GList *list;
-
-	PL_LOCK();
-	if ((list = g_list_last(get_playlist())) == NULL)
-	{
-		PL_UNLOCK();
+	if (!playlist_move_selected_down())
 		return;
-	}
-	if (((PlaylistEntry *) list->data)->selected)
-	{
-		PL_UNLOCK();
-		return;
-	}
-	while (list)
-	{
-		if (((PlaylistEntry *) list->data)->selected)
-			glist_movedown(list);
-		list = g_list_previous(list);
-	}
-	PL_UNLOCK();
 	if (pl->pl_prev_selected != -1)
 		pl->pl_prev_selected++;
 	if (pl->pl_prev_min != -1)
@@ -172,7 +147,7 @@ void playlist_list_button_press_cb(GtkWidget * widget, WidgetEvent * event, gpoi
 				playlist_play();
 		}
 		pl->pl_dragging = TRUE;
-		playlistwin_update_list();
+		playlist_list_request_update(pl);
 	}
 }
 
@@ -234,7 +209,7 @@ void playlist_list_motion_cb(GtkWidget * widget, WidgetEvent * event, gpointer d
 					playlist_list_move_down(pl);
 
 			}
-			playlistwin_update_list();
+			playlist_list_request_update(pl);
 		}
 		pl->pl_drag_pos = nr;
 	}
@@ -344,14 +319,121 @@ void playlist_list_draw_string_utf8(cairo_t *cr, PlayList_List *pl,
 	g_array_free(cps, TRUE);
 }
 
+void playlist_list_draw_rows(cairo_t *cr, PlayList_List *pl,
+			     const GPtrArray *rows)
+{
+	gint width, max_first, first;
+	const gchar *title;
+	char *text;
+	int tw;
+	guint i;
+
+	if (playlist_list_font == NULL)
+		return;
+
+	width = pl->pl_widget.width;
+	pl->pl_fheight = bitmap_font_ascent(playlist_list_font) +
+			  bitmap_font_descent(playlist_list_font) + 1;
+	pl->pl_num_visible = pl->pl_widget.height / pl->pl_fheight;
+
+	max_first = (gint) rows->len - pl->pl_num_visible;
+	if (max_first < 0)
+		max_first = 0;
+	if (pl->pl_first >= max_first)
+		pl->pl_first = max_first;
+	if (pl->pl_first < 0)
+		pl->pl_first = 0;
+
+	first = pl->pl_first;
+	for (i = first;
+	     i < rows->len && i < (guint) (first + pl->pl_num_visible);
+	     i++)
+	{
+		const PlaylistRow *row = g_ptr_array_index(rows, i);
+		char qstr[20] = "", length[40] = "";
+		int pos;
+		const GdkRGBA *color;
+
+		if (row->selected)
+		{
+			playlist_list_set_color(cr,
+						get_skin_color(SKIN_PLEDIT_SELECTEDBG));
+			cairo_rectangle(cr, pl->pl_widget.x,
+					pl->pl_widget.y +
+					((i - first) * pl->pl_fheight),
+					width, pl->pl_fheight);
+			cairo_fill(cr);
+		}
+		if (row->current)
+			color = get_skin_color(SKIN_PLEDIT_CURRENT);
+		else
+			color = get_skin_color(SKIN_PLEDIT_NORMAL);
+		playlist_list_set_color(cr, color);
+
+		title = row->title;
+
+		pos = row->queue_position;
+
+		if (pos != -1)
+			sprintf(qstr, "|%d|%s", pos + 1,
+				row->length != -1 ? " " : "");
+
+		if (row->length != -1)
+			sprintf(length, "%d:%-2.2d", row->length / 60000,
+				(row->length / 1000) % 60);
+
+		if (pos != -1 || row->length != -1)
+		{
+			int x, y;
+			char tail[60];
+
+			sprintf(tail, "%s%s", qstr, length);
+			x = pl->pl_widget.x + width -
+				bitmap_font_text_width_bytes(playlist_list_font,
+							     tail,
+							     strlen(tail)) - 2;
+			y = pl->pl_widget.y +
+				(i - first) * pl->pl_fheight +
+				bitmap_font_ascent(playlist_list_font);
+			bitmap_font_draw_bytes(cr, playlist_list_font, x, y,
+					       tail, strlen(tail), color);
+			tw = width -
+				bitmap_font_text_width_bytes(playlist_list_font,
+							     tail,
+							     strlen(tail)) - 5;
+		}
+		else
+			tw = width;
+		if (cfg.show_numbers_in_pl)
+			text = g_strdup_printf("%d. %s", row->position + 1,
+					       title);
+		else
+			text = g_strdup_printf("%s", title);
+		{
+			gchar *filtered = util_filter_text(text);
+			g_free(text);
+			text = filtered;
+		}
+
+		if (cfg.use_fontsets)
+			playlist_list_draw_string_utf8(cr, pl,
+						       playlist_list_font,
+						       i - first, tw,
+						       text, color);
+		else
+			playlist_list_draw_string(cr, pl, playlist_list_font,
+						  i - first, tw, text,
+						  color);
+		g_free(text);
+	}
+}
+
 void playlist_list_draw(Widget * w)
 {
 	PlayList_List *pl = (PlayList_List *) w;
-	GList *list;
+	GPtrArray *rows;
 	cairo_t *cr;
 	int width, height;
-	char *text, *title;
-	int i, tw, max_first;
 
 	width = pl->pl_widget.width;
 	height = pl->pl_widget.height;
@@ -369,106 +451,9 @@ void playlist_list_draw(Widget * w)
 		return;
 	}
 
-	PL_LOCK();
-	list = get_playlist();
-	pl->pl_fheight = bitmap_font_ascent(playlist_list_font) +
-			  bitmap_font_descent(playlist_list_font) + 1;
-	pl->pl_num_visible = height / pl->pl_fheight;
-
-	max_first = g_list_length(list) - pl->pl_num_visible;
-	if (max_first < 0)
-		max_first = 0;
-	if (pl->pl_first >= max_first)
-		pl->pl_first = max_first;
-	if (pl->pl_first < 0)
-		pl->pl_first = 0;
-	for (i = 0; i < pl->pl_first; i++)
-		list = g_list_next(list);
-
-	for (i = pl->pl_first;
-	     list && i < pl->pl_first + pl->pl_num_visible;
-	     list = list->next,	i++)
-	{
-		char qstr[20] = "", length[40] = "";
-		int pos;
-		const GdkRGBA *color;
-
-		PlaylistEntry *entry = (PlaylistEntry *) list->data;
-		if (entry->selected)
-		{
-			playlist_list_set_color(cr,
-						get_skin_color(SKIN_PLEDIT_SELECTEDBG));
-			cairo_rectangle(cr, pl->pl_widget.x,
-					pl->pl_widget.y +
-					((i - pl->pl_first) * pl->pl_fheight),
-					width, pl->pl_fheight);
-			cairo_fill(cr);
-		}
-		if (i == __get_playlist_position())
-			color = get_skin_color(SKIN_PLEDIT_CURRENT);
-		else
-			color = get_skin_color(SKIN_PLEDIT_NORMAL);
-		playlist_list_set_color(cr, color);
-
-		if (entry->title)
-			title = entry->title;
-		else
-			title = g_basename(entry->filename);
-
-		pos = playlist_get_queue_position(entry);
-
-		if (pos != -1)
-			sprintf(qstr, "|%d|%s", pos + 1,
-				entry->length != -1 ? " " : "");
-
-		if (entry->length != -1)
-			sprintf(length, "%d:%-2.2d", entry->length / 60000,
-				(entry->length / 1000) % 60);
-
-		if (pos != -1 || entry->length != -1)
-		{
-			int x, y;
-			char tail[60];
-
-			sprintf(tail, "%s%s", qstr, length);
-			x = pl->pl_widget.x + width -
-				bitmap_font_text_width_bytes(playlist_list_font,
-							     tail,
-							     strlen(tail)) - 2;
-			y = pl->pl_widget.y +
-				(i - pl->pl_first) * pl->pl_fheight +
-				bitmap_font_ascent(playlist_list_font);
-			bitmap_font_draw_bytes(cr, playlist_list_font, x, y,
-					       tail, strlen(tail), color);
-			tw = width -
-				bitmap_font_text_width_bytes(playlist_list_font,
-							     tail,
-							     strlen(tail)) - 5;
-		}
-		else
-			tw = width;
-		if (cfg.show_numbers_in_pl)
-			text = g_strdup_printf("%d. %s", i + 1, title);
-		else
-			text = g_strdup_printf("%s", title);
-		{
-			gchar *filtered = util_filter_text(text);
-			g_free(text);
-			text = filtered;
-		}
-
-		if (cfg.use_fontsets)
-			playlist_list_draw_string_utf8(cr, pl,
-						       playlist_list_font,
-						       i - pl->pl_first, tw,
-						       text, color);
-		else
-			playlist_list_draw_string(cr, pl, playlist_list_font,
-						  i - pl->pl_first, tw, text,
-						  color);
-		g_free(text);
-	}
-	PL_UNLOCK();
+	rows = playlist_snapshot_rows();
+	playlist_list_draw_rows(cr, pl, rows);
+	playlist_rows_free(rows);
 	cairo_destroy(cr);
 }
 

@@ -27,14 +27,18 @@ typedef struct
 	gint pl_first, pl_num_visible, pl_drag_pos;
 	gboolean pl_dragging, pl_auto_drag_down, pl_auto_drag_up;
 	gint pl_auto_drag_up_tag, pl_auto_drag_down_tag;
+	void (*pl_update_func)(void);
 }
 PlayList_List;
 
 PlayList_List *create_playlist_list(GList ** wlist, cairo_surface_t * parent, gint x, gint y, gint w, gint h);
+void playlist_list_set_update_func(PlayList_List *pl, void (*func)(void));
 void playlist_list_move_up(PlayList_List *pl);
 void playlist_list_move_down(PlayList_List *pl);
 int playlist_list_get_playlist_position(PlayList_List *pl, int x, int y);
 void playlist_list_set_font(char *font, gint scale);
 BitmapFont *playlist_list_get_font(void);
+void playlist_list_draw_rows(cairo_t *cr, PlayList_List *pl,
+			     const GPtrArray *rows);
 
 #endif

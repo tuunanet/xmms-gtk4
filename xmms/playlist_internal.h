@@ -26,6 +26,15 @@ extern GList *playlist;
 extern GList *shuffle_list;
 extern GList *queued_list;
 
+#define PL_LOCK()    pthread_mutex_lock(&playlist_mutex)
+#define PL_UNLOCK()  pthread_mutex_unlock(&playlist_mutex)
+
+extern pthread_mutex_t playlist_mutex;
+
+GList *get_playlist(void);
+GList *get_queue(void);
+int __get_playlist_position(void);
+
 PlaylistEntry *playlist_current_locked(void);
 void playlist_set_current_locked(PlaylistEntry *entry);
 

@@ -99,8 +99,8 @@ test-bitmap-font: $(srcdir)/test-bitmap-font.c $(top_srcdir)/xmms/bitmapfont.c $
 # away with xmms-gtk4-s9m.
 test-playlist-font-scale: override CFLAGS += -ffunction-sections -fdata-sections
 test-playlist-font-scale: LDFLAGS += -Wl,--gc-sections
-test-playlist-font-scale: $(srcdir)/test-playlist-font-scale.c $(top_srcdir)/xmms/playlist_list.c $(top_srcdir)/xmms/util_font.c $(top_srcdir)/xmms/util_text.c $(top_srcdir)/xmms/bitmapfont.c
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $(srcdir)/test-playlist-font-scale.c $(top_srcdir)/xmms/playlist_list.c $(top_srcdir)/xmms/util_font.c $(top_srcdir)/xmms/util_text.c $(top_srcdir)/xmms/bitmapfont.c $(LDLIBS) -lz -lm -lX11
+test-playlist-font-scale: $(srcdir)/test-playlist-font-scale.c $(top_srcdir)/xmms/playlist_list.c $(top_srcdir)/xmms/playlist.c $(top_srcdir)/xmms/playlist_load.c $(top_srcdir)/xmms/playlist_sort.c $(top_srcdir)/xmms/playlist_playback.c $(top_srcdir)/xmms/playlist_api.c $(top_srcdir)/xmms/util_font.c $(top_srcdir)/xmms/util_text.c $(top_srcdir)/xmms/bitmapfont.c $(top_srcdir)/libxmms/charset.c $(top_srcdir)/xmms/util_config.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $(srcdir)/test-playlist-font-scale.c $(top_srcdir)/xmms/playlist_list.c $(top_srcdir)/xmms/playlist.c $(top_srcdir)/xmms/playlist_load.c $(top_srcdir)/xmms/playlist_sort.c $(top_srcdir)/xmms/playlist_playback.c $(top_srcdir)/xmms/playlist_api.c $(top_srcdir)/xmms/util_font.c $(top_srcdir)/xmms/util_text.c $(top_srcdir)/xmms/bitmapfont.c $(top_srcdir)/libxmms/charset.c $(top_srcdir)/xmms/util_config.c $(LDLIBS) -lz -lm -lX11
 
 test-hidpi-scale: $(srcdir)/test-hidpi-scale.c $(top_srcdir)/xmms/util_scale.c $(top_srcdir)/xmms/util_scale.h $(top_srcdir)/xmms/util.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $(srcdir)/test-hidpi-scale.c $(top_srcdir)/xmms/util_scale.c $(LDLIBS) -lX11

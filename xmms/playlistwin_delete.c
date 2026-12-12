@@ -76,19 +76,22 @@ static void playlistwin_physically_delete_response(GtkDialog *dialog,
 void playlistwin_physically_delete(void)
 {
 	GtkWidget *dialog, *label;
-	GList *node, *selected_list = NULL;
+	GPtrArray *rows;
+	GList *selected_list = NULL;
 	char *text;
 	int length;
+	guint i;
 
-	PL_LOCK();
-	for (node = get_playlist(); node != NULL; node = g_list_next(node))
+	rows = playlist_snapshot_rows();
+	for (i = 0; i < rows->len; i++)
 	{
-		PlaylistEntry *entry = node->data;
-		if (entry->selected && !strstr(entry->filename, ":/"))
+		PlaylistRow *row = g_ptr_array_index(rows, i);
+
+		if (row->selected && !strstr(row->filename, ":/"))
 			selected_list = g_list_prepend(selected_list,
-						       g_strdup(entry->filename));
+						       g_strdup(row->filename));
 	}
-	PL_UNLOCK();
+	playlist_rows_free(rows);
 	selected_list = g_list_reverse(selected_list);
 
 
