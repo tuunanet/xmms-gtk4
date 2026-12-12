@@ -117,7 +117,6 @@ static PrefPluginOps make_ops(PrefPluginContainer container,
 	PrefPluginOps ops = { 0 };
 
 	ops.frame_title = "Test Plugins";
-	ops.list_title = container == PREF_CONTAINER_LIST ? "Test plugins" : NULL;
 	ops.list_spacing = 10;
 	ops.list_height = 80;
 	ops.container = container;

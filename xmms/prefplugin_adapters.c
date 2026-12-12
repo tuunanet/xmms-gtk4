@@ -128,7 +128,6 @@ static gint output_current(void)
 
 static const PrefPluginOps input_ops = {
 	.frame_title = N_("Input Plugins"),
-	.list_title = N_("Input plugins"),
 	.list_spacing = 5,
 	.list_height = 80,
 	.container = PREF_CONTAINER_LIST,
@@ -162,7 +161,6 @@ static const PrefPluginOps output_ops = {
 
 static const PrefPluginOps general_ops = {
 	.frame_title = N_("General Plugins"),
-	.list_title = N_("General plugins"),
 	.list_spacing = 10,
 	.container = PREF_CONTAINER_LIST,
 	.marker = PREF_MARK_ENABLED,
@@ -179,7 +177,6 @@ static const PrefPluginOps general_ops = {
 
 static const PrefPluginOps vis_ops = {
 	.frame_title = N_("Visualization Plugins"),
-	.list_title = N_("Visualization plugins"),
 	.list_spacing = 10,
 	.container = PREF_CONTAINER_LIST,
 	.marker = PREF_MARK_ENABLED,
@@ -196,7 +193,6 @@ static const PrefPluginOps vis_ops = {
 
 static const PrefPluginOps effect_ops = {
 	.frame_title = N_("Effects Plugins"),
-	.list_title = N_("Effects plugins"),
 	.list_spacing = 10,
 	.container = PREF_CONTAINER_LIST,
 	.marker = PREF_MARK_ENABLED,
