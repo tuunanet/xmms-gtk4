@@ -20,72 +20,22 @@
 
 #include "output_core_internal.h"
 
-static void ring_copy(output_core *core, void *dst, const void *src, int len)
-{
-	if (core->ops->copy_to_ring)
-		core->ops->copy_to_ring(dst, src, len, core->ctx);
-	else
-		memcpy(dst, src, len);
-}
-
-static int ring_used(output_core *core)
+int output_core_ring_used(output_core *core)
 {
 	if (core->wr_index >= core->rd_index)
 		return core->wr_index - core->rd_index;
 	return core->buffer_size - (core->rd_index - core->wr_index);
 }
 
-static void *output_core_loop(void *arg)
+static gboolean format_equal(const OutputCoreFormat *a,
+			     const OutputCoreFormat *b)
 {
-	output_core *core = arg;
-	int length, cnt;
-
-	while (core->going)
-	{
-		if (ring_used(core) > core->prebuffer_size)
-			core->prebuffer = FALSE;
-
-		if (ring_used(core) > 0 && !core->paused && !core->prebuffer)
-		{
-			if (!core->ops->wait_writable ||
-			    core->ops->wait_writable(core->ctx, 10000))
-			{
-				length = MIN(core->chunk_size, ring_used(core));
-				while (length > 0)
-				{
-					cnt = MIN(length,
-						  core->buffer_size - core->rd_index);
-					core->ops->process(core->ctx,
-							   core->buffer + core->rd_index,
-							   cnt);
-					core->rd_index = (core->rd_index + cnt) %
-							 core->buffer_size;
-					length -= cnt;
-				}
-				if (!ring_used(core) && core->ops->after_drain)
-					core->ops->after_drain(core->ctx);
-			}
-		}
-		else
-			g_usleep(10000);
-
-		if (core->ops->device_buffer_used)
-			core->device_buffer_used =
-				core->ops->device_buffer_used(core->ctx);
-
-		output_core_pause_tick(core);
-
-		if (core->flush != -1)
-		{
-			output_core_flush_apply(core, core->flush,
-						(guint64)core->flush *
-						core->input.bps / 1000,
-						core->flush_reset_ring,
-						core->flush_reset_prebuffer);
-		}
-	}
-
-	return NULL;
+	return a->platform_tag == b->platform_tag &&
+		a->frequency == b->frequency &&
+		a->channels == b->channels &&
+		a->bps == b->bps &&
+		a->kind == b->kind &&
+		a->native_endian == b->native_endian;
 }
 
 output_core *output_core_new(const OutputCoreOps *ops, void *ctx)
@@ -106,8 +56,14 @@ void output_core_destroy(output_core *core)
 		return;
 
 	g_free(core->buffer);
-	g_free(core->resample_buffer);
 	g_free(core);
+}
+
+void output_core_set_effects(output_core *core,
+			     const OutputCoreEffectOps *effects, void *ctx)
+{
+	core->effects = effects;
+	core->effect_ctx = ctx;
 }
 
 void output_core_set_formats(output_core *core,
@@ -126,12 +82,10 @@ void output_core_set_written_bps(output_core *core, int bps)
 	core->written_bps = bps;
 }
 
-void output_core_format_set(OutputCoreFormat *fmt, AFormat xmms,
-			    int platform_tag, int frequency, int channels,
-			    int bps, OutputSampleKind kind,
-			    gboolean native_endian)
+void output_core_format_set(OutputCoreFormat *fmt, int platform_tag,
+			    int frequency, int channels, int bps,
+			    OutputSampleKind kind, gboolean native_endian)
 {
-	fmt->xmms = xmms;
 	fmt->platform_tag = platform_tag;
 	fmt->frequency = frequency;
 	fmt->channels = channels;
@@ -140,9 +94,9 @@ void output_core_format_set(OutputCoreFormat *fmt, AFormat xmms,
 	fmt->native_endian = native_endian;
 }
 
-void output_core_start(output_core *core, int buffer_size, int prebuffer_size,
-		       int reserve, int chunk_size, gboolean realtime,
-		       gboolean start_thread)
+gboolean output_core_start(output_core *core, int buffer_size,
+			   int prebuffer_size, int reserve, int chunk_size,
+			   gboolean realtime, gboolean start_thread)
 {
 	g_free(core->buffer);
 
@@ -168,16 +122,23 @@ void output_core_start(output_core *core, int buffer_size, int prebuffer_size,
 	core->flush = -1;
 	core->thread_started = FALSE;
 
-	if (start_thread)
+	if (start_thread && !realtime)
 	{
+		if (pthread_create(&core->thread, NULL, output_core_loop,
+				   core) != 0)
+		{
+			core->going = FALSE;
+			return FALSE;
+		}
 		core->thread_started = TRUE;
-		pthread_create(&core->thread, NULL, output_core_loop, core);
 	}
+
+	return TRUE;
 }
 
 void output_core_stop(output_core *core)
 {
-	if (!core->going)
+	if (!core)
 		return;
 
 	core->going = FALSE;
@@ -190,6 +151,25 @@ void output_core_stop(output_core *core)
 		core->ops->close_device(core->ctx);
 	core->rd_index = 0;
 	core->wr_index = 0;
+}
+
+void output_core_drain(output_core *core)
+{
+	if (!core)
+		return;
+
+	core->prebuffer = FALSE;
+	core->remove_prebuffer = FALSE;
+
+	if (!core->thread_started)
+	{
+		while (output_core_ring_used(core) > 0 && core->going)
+			output_core_pump_once(core);
+		return;
+	}
+
+	while (output_core_ring_used(core) > 0 && core->going)
+		g_usleep(1000);
 }
 
 int output_core_is_going(output_core *core)
@@ -215,55 +195,70 @@ void output_core_ring_write(output_core *core, const void *data, int len)
 	while (len > 0)
 	{
 		cnt = MIN(len, core->buffer_size - core->wr_index);
-		ring_copy(core, core->buffer + core->wr_index, src + off, cnt);
+		memcpy(core->buffer + core->wr_index, src + off, cnt);
 		core->wr_index = (core->wr_index + cnt) % core->buffer_size;
 		len -= cnt;
 		off += cnt;
 	}
 }
 
-void output_core_add_output_bytes(output_core *core, guint64 bytes)
+gboolean output_core_write(output_core *core, const void *data, int len)
 {
-	core->output_bytes += bytes;
-}
+	gpointer buf = (gpointer) data;
+	int out_len = len;
 
-void output_core_write(output_core *core, const void *data, int len)
-{
+	if (!core || !core->going || len <= 0)
+		return FALSE;
+
+	core->remove_prebuffer = FALSE;
+
+	if (core->effects)
+	{
+		if (core->effects->get_format)
+		{
+			OutputCoreFormat effect = core->effect;
+
+			core->effects->get_format(core->effect_ctx, &effect);
+			if (!format_equal(&effect, &core->effect))
+			{
+				core->effect = effect;
+				if (core->ops->reopen &&
+				    !core->ops->reopen(core->ctx))
+				{
+					core->going = FALSE;
+					return FALSE;
+				}
+			}
+		}
+		if (core->effects->process)
+		{
+			out_len = core->effects->process(core->effect_ctx,
+							 &buf, len);
+			if (out_len < 0)
+				return FALSE;
+			if (out_len == 0)
+			{
+				core->written += len;
+				return TRUE;
+			}
+		}
+	}
+
+	core->written += len;
+
 	if (core->realtime)
 	{
 		if (core->paused)
-			return;
-		core->ops->process(core->ctx, data, len);
-		core->written += len;
-		return;
+			return TRUE;
+		if (core->ops->write_chunk)
+			core->output_bytes +=
+				(guint64) core->ops->write_chunk(core->ctx,
+								 buf, out_len);
+		return TRUE;
 	}
 
-	core->remove_prebuffer = FALSE;
-	core->written += len;
-	output_core_ring_write(core, data, len);
-}
-
-int output_core_device_write(output_core *core, const void *data, int len)
-{
-	if (!core->ops->write)
-		return 0;
-
-	return core->ops->write(core->ctx, data, len);
-}
-
-int output_core_play(output_core *core, const void *data, int len)
-{
-	int written;
-
-	if (core->effect.frequency == core->output.frequency)
-		written = output_core_device_write(core, data, len);
-	else
-		written = output_core_downsample(core, (gpointer)data, len,
-						 core->effect.frequency,
-						 core->output.frequency);
-
-	core->output_bytes += written;
-	return written;
+	output_core_ring_write(core, buf, out_len);
+	return TRUE;
 }
 
 void output_core_note_format_change(output_core *core)
@@ -278,12 +273,7 @@ int output_core_used(output_core *core)
 {
 	if (core->realtime)
 		return 0;
-	return ring_used(core);
-}
-
-int output_core_ring_used(output_core *core)
-{
-	return ring_used(core);
+	return output_core_ring_used(core);
 }
 
 int output_core_free(output_core *core)
@@ -313,7 +303,7 @@ int output_core_playing(output_core *core)
 	if (core->ops->device_buffer_used)
 		core->device_buffer_used =
 			core->ops->device_buffer_used(core->ctx);
-	if (!ring_used(core) &&
+	if (!output_core_ring_used(core) &&
 	    (core->device_buffer_used - (3 * core->chunk_size)) <= 0)
 		return FALSE;
 
@@ -330,7 +320,7 @@ int output_core_output_time(output_core *core)
 	if (core->ops->device_buffer_used)
 		core->device_buffer_used =
 			core->ops->device_buffer_used(core->ctx);
-	bytes = core->output_bytes < (guint64)core->device_buffer_used ?
+	bytes = core->output_bytes < (guint64) core->device_buffer_used ?
 		0 : core->output_bytes - core->device_buffer_used;
 
 	return core->output_time_offset +
@@ -367,7 +357,7 @@ void output_core_pause(output_core *core, short p)
 		core->paused = p;
 }
 
-void output_core_pause_tick(output_core *core)
+gboolean output_core_pause_tick(output_core *core)
 {
 	if (core->do_pause && !core->paused)
 	{
@@ -375,6 +365,7 @@ void output_core_pause_tick(output_core *core)
 		core->paused = TRUE;
 		if (core->ops->pause_begin)
 			core->ops->pause_begin(core->ctx);
+		return TRUE;
 	}
 	else if (core->unpause && core->paused)
 	{
@@ -382,7 +373,10 @@ void output_core_pause_tick(output_core *core)
 		if (core->ops->unpause)
 			core->ops->unpause(core->ctx);
 		core->paused = FALSE;
+		return TRUE;
 	}
+
+	return FALSE;
 }
 
 void output_core_flush_apply(output_core *core, int time, guint64 written,
@@ -404,10 +398,10 @@ void output_core_flush_apply(output_core *core, int time, guint64 written,
 void output_core_flush(output_core *core, int time, gboolean defer,
 		       gboolean reset_ring, gboolean reset_prebuffer)
 {
-	if (!defer)
+	if (!defer || !core->going)
 	{
 		output_core_flush_apply(core, time,
-					(guint64)time * core->input.bps / 1000,
+					(guint64) time * core->input.bps / 1000,
 					reset_ring, reset_prebuffer);
 		return;
 	}
@@ -415,41 +409,14 @@ void output_core_flush(output_core *core, int time, gboolean defer,
 	core->flush = time;
 	core->flush_reset_ring = reset_ring;
 	core->flush_reset_prebuffer = reset_prebuffer;
+
+	while (core->thread_started && core->going && core->flush != -1)
+		g_usleep(1000);
 }
 
 gboolean output_core_flush_pending(output_core *core)
 {
 	return core->flush != -1;
-}
-
-int output_core_flush_time(output_core *core)
-{
-	return core->flush;
-}
-
-char *output_core_ring_span(output_core *core, int max, int *span)
-{
-	int used = ring_used(core);
-
-	if (used <= 0)
-	{
-		*span = 0;
-		return core->buffer + core->rd_index;
-	}
-
-	*span = MIN(max, MIN(used, core->buffer_size - core->rd_index));
-	return core->buffer + core->rd_index;
-}
-
-void output_core_ring_consume(output_core *core, int len)
-{
-	core->rd_index = (core->rd_index + len) % core->buffer_size;
-}
-
-void output_core_prebuffer_tick(output_core *core)
-{
-	if (ring_used(core) > core->prebuffer_size)
-		core->prebuffer = FALSE;
 }
 
 void output_core_set_prebuffer(output_core *core, gboolean prebuffer)
@@ -465,17 +432,4 @@ gboolean output_core_is_prebuffering(output_core *core)
 gboolean output_core_is_paused(output_core *core)
 {
 	return core->paused;
-}
-
-int output_core_device_buffer_used(output_core *core)
-{
-	return core->device_buffer_used;
-}
-
-void output_core_rewind(output_core *core, int bytes)
-{
-	core->rd_index -= bytes;
-	while (core->rd_index < 0)
-		core->rd_index += core->buffer_size;
-	core->output_bytes -= bytes;
 }

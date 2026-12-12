@@ -4,7 +4,6 @@ about.c \
 audio.c \
 mixer.c mixer.h \
 pcm.c pcm.h \
-pcm-state.c pcm-state.h \
 configure.c \
 init.c
 

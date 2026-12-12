@@ -9,6 +9,8 @@ struct output_core
 {
 	const OutputCoreOps *ops;
 	void *ctx;
+	const OutputCoreEffectOps *effects;
+	void *effect_ctx;
 
 	char *buffer;
 	int buffer_size;
@@ -39,15 +41,16 @@ struct output_core
 	OutputCoreFormat effect;
 	OutputCoreFormat output;
 
-	gpointer resample_buffer;
-	gint resample_buffer_size;
-
 	pthread_t thread;
 	gboolean thread_started;
 };
 
-int output_core_downsample(output_core *core, gpointer data, guint length,
-			   guint speed, guint espeed);
-int output_core_device_write(output_core *core, const void *data, int len);
+gboolean output_core_pump_once(output_core *core);
+int output_core_ring_used(output_core *core);
+void *output_core_loop(void *arg);
+void output_core_ring_write(output_core *core, const void *data, int len);
+gboolean output_core_pause_tick(output_core *core);
+void output_core_flush_apply(output_core *core, int time, guint64 written,
+			     gboolean reset_ring, gboolean reset_prebuffer);
 
 #endif
