@@ -24,7 +24,6 @@ typedef enum {
 
 typedef struct {
 	const char *frame_title;
-	const char *list_title;
 	gint list_spacing;
 	gint list_height;
 	PrefPluginContainer container;

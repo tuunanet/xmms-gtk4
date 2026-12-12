@@ -258,7 +258,6 @@ PrefPluginPage *prefplugin_page_new(const PrefPluginOps *ops)
 	GtkWidget *vbox;
 	GtkWidget *row;
 	GtkWidget *buttons;
-	GtkWidget *header;
 
 	page->ops = ops;
 	page->selected = -1;
@@ -269,13 +268,6 @@ PrefPluginPage *prefplugin_page_new(const PrefPluginOps *ops)
 	gtk_widget_set_margin_top(vbox, 5);
 	gtk_widget_set_margin_bottom(vbox, 5);
 	gtk_frame_set_child(GTK_FRAME(page->frame), vbox);
-
-	if (ops->list_title)
-	{
-		header = gtk_label_new(_(ops->list_title));
-		gtk_widget_set_halign(header, GTK_ALIGN_START);
-		gtk_box_append(GTK_BOX(vbox), header);
-	}
 
 	if (ops->container == PREF_CONTAINER_LIST)
 	{
