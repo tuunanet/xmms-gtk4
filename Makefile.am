@@ -65,6 +65,7 @@ EXTRA_DIST = \
 	tests/test-equalizer-presets.c \
 	tests/test-eq-preset-incomplete.c \
 	tests/test-equalizer-window.c \
+	tests/test-eq-state.c \
 	tests/test-filebrowser.c \
 	tests/test-font-load.c \
 	tests/test-golden-parity.c \

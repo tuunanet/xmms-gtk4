@@ -78,7 +78,7 @@ gboolean ctrlsocket_run_packet(PacketNode * pkt)
 	gpointer data = pkt->data;
 	guint32 v[2], i, num;
 	gboolean tbool;
-	gfloat *fval, f;
+	gfloat f;
 
 	switch (pkt->hdr.command)
 	{
@@ -185,10 +185,9 @@ gboolean ctrlsocket_run_packet(PacketNode * pkt)
 			break;
 		case CMD_SET_EQ:
 			if(pkt->hdr.data_length >= 11 * sizeof(gfloat)) {
-				fval = (gfloat *) data;
-				equalizerwin_set_preamp(fval[0]);
-				for(i = 0; i < 10; i++)
-					equalizerwin_set_band(i, fval[i + 1]);
+				gfloat *values = (gfloat *) data;
+
+				equalizerwin_set_values(values[0], &values[1]);
 			}
 			break;
 		case CMD_SET_EQ_PREAMP:

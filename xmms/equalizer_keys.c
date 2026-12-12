@@ -20,17 +20,8 @@
 
 #include "equalizer_internal.h"
 
-#define EQ_SLIDER_DOWN(slider)							\
-do {										\
-	eqslider_set_position(slider, eqslider_get_position(slider) - 1.6f);	\
-	equalizerwin_eq_changed();						\
-} while (0)
-
-#define EQ_SLIDER_UP(slider)							\
-do {										\
-	eqslider_set_position(slider, eqslider_get_position(slider) + 1.6f);	\
-	equalizerwin_eq_changed();						\
-} while (0)
+#define EQ_SLIDER_DOWN(slider)	eqslider_nudge(slider, -1.6f)
+#define EQ_SLIDER_UP(slider)	eqslider_nudge(slider, 1.6f)
 
 gboolean equalizerwin_keypress(GtkWidget * w, WidgetEvent * event,
 			       gpointer data)

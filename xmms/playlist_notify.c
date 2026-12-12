@@ -59,8 +59,7 @@ static void notify_playback_started_dispatch(const char *filename)
 	if (!filename)
 		return;
 	equalizerwin_load_auto_preset((char *) filename);
-	input_set_eq(cfg.equalizer_active, cfg.equalizer_preamp,
-		     cfg.equalizer_bands);
+	equalizerwin_apply_state();
 }
 
 static void notify_dispatch(guint pending, int rate, int freq, int nch)

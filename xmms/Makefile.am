@@ -64,6 +64,7 @@ playlist_slider.c playlist_slider.h \
 playlist_popup.c playlist_popup.h \
 eq_graph.c eq_graph.h \
 eq_slider.c eq_slider.h \
+eq_state.c eq_state.h \
 main.c main.h \
 main_internal.h \
 mainwin_menu.c mainwin_menu.h \
