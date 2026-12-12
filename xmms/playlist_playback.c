@@ -336,19 +336,31 @@ void playlist_queue_move(int oldpos, int newpos)
 	playlist_notify_list();
 }
 
-int playlist_get_queue_position(PlaylistEntry *entry)
+static int playlist_queue_index(PlaylistEntry *entry)
 {
 	return g_list_index(queued_list, entry);
 }
 
 int playlist_get_playqueue_position_from_playlist_position(int pos)
 {
-	return playlist_get_queue_position(g_list_nth_data(playlist, pos));
+	int retval;
+
+	PL_LOCK();
+	retval = playlist_queue_index(g_list_nth_data(playlist, pos));
+	PL_UNLOCK();
+
+	return retval;
 }
 
 int playlist_get_playlist_position_from_playqueue_position(int pos)
 {
-	return g_list_index(playlist, g_list_nth_data(queued_list, pos));
+	int retval;
+
+	PL_LOCK();
+	retval = g_list_index(playlist, g_list_nth_data(queued_list, pos));
+	PL_UNLOCK();
+
+	return retval;
 }
 
 void playlist_set_position(int pos)

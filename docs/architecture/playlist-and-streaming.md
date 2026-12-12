@@ -72,7 +72,7 @@ model is split by responsibility:
 | `playlist_load.c` | M3U/PLS save and load, directory scan and insertion |
 | `playlist_sort.c` | Sort comparators, selected sorts, shuffle, selection mutators |
 | `playlist_info.c` | Metadata probes, get-info thread, dead-file removal, total time |
-| `playlist_api.c` | List, position, filename, title and info-text accessors; title/time getters may probe missing metadata, dropping and reacquiring `PL_LOCK` |
+| `playlist_api.c` | List, position, filename, title and info-text accessors plus the row/queue snapshots the view consumes; title/time getters may probe missing metadata, dropping and reacquiring `PL_LOCK` |
 
 The model does not call the playlist, main, or equalizer window APIs directly.
 Two non-event exceptions remain: `playlist_playback.c` calls the skin loader
@@ -89,9 +89,12 @@ assert that they run on the main thread. The model's window updates go only
 through this module, which keeps both background threads off the toolkit.
 
 The view → model direction stays a direct call: the window issues commands and
-reads the lists under `PL_LOCK`. Selection has one owner, `PlaylistEntry.selected`;
-the window only keeps its anchor/range fields (`pl_prev_*`) for keyboard and
-shift-click behaviour.
+reads rows through `playlist_snapshot_rows()` / `playlist_snapshot_queue()`,
+which copy the lists under `PL_LOCK` and hand back rows that need no lock. The
+lock itself, `PL_LOCK`, stays private to the model (`playlist_internal.h`), so
+only the model decides when to take it. Selection has one owner,
+`PlaylistEntry.selected`; the window only keeps its anchor/range fields
+(`pl_prev_*`) for keyboard and shift-click behaviour.
 
 ---
 
@@ -129,11 +132,12 @@ tolerate “entry disappeared” and restart iteration (the thread already does)
 ### Viewport snapshot and main-thread delivery
 
 The info thread must not read the playlist widget state: that would race the
-draw path and risk a lock-order inversion (`PL_LOCK` versus the widget-list
-lock). Instead the window publishes `pl_first` and `pl_num_visible` through
-`playlist_notify_set_viewport()` whenever it redraws, and the info thread reads
-them with `playlist_notify_get_viewport()` before taking `PL_LOCK`. A stale
-snapshot only probes a slightly shifted window; it cannot crash.
+draw path and risk a lock-order inversion between the widget-list lock and the
+lock the draw path takes while it snapshots. Instead the window publishes
+`pl_first` and `pl_num_visible` through `playlist_notify_set_viewport()`
+whenever it redraws, and the info thread reads them with
+`playlist_notify_get_viewport()` before taking `PL_LOCK`. A stale snapshot only
+probes a slightly shifted window; it cannot crash.
 
 The same thread never calls `playlistwin_update_list()` or
 `mainwin_set_info_text()` directly. It posts a list or info event, which

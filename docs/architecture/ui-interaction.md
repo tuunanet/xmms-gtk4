@@ -159,9 +159,10 @@ draws the frame/status area, `playlistwin_input.c` handles pointer and key
 events, `playlistwin_dialogs.c` owns the add/save/load dialogs,
 `playlistwin_menu.c` builds the actions and popovers, and
 `playlistwin_delete.c` runs the physical-delete flow. The model updates the
-view through `playlist_notify.c`; the view still calls model APIs directly
-under `PL_LOCK`. Selection lives only in `PlaylistEntry.selected`, with the
-window keeping just its keyboard anchor (`pl_prev_*`).
+view through `playlist_notify.c`; the view calls model APIs directly and paints
+from row snapshots, so `PL_LOCK` never leaves the model. Selection lives only in
+`PlaylistEntry.selected`, with the window keeping just its keyboard anchor
+(`pl_prev_*`).
 
 Window positions, visibility, shade mode, and the skin scale live in
 **`Config cfg`** ([`main.h`](../../xmms/main.h)) and are saved on exit

@@ -29,6 +29,26 @@ typedef struct
 }
 PlaylistEntry;
 
+/*
+ * A copy of one playlist row, taken under the playlist lock.  Callers read
+ * rows without holding the lock or touching PlaylistEntry.
+ */
+typedef struct
+{
+        gint position;
+        gchar *filename;
+        gchar *title;
+        gint length;
+        gboolean selected;
+        gboolean current;
+        gint queue_position;
+}
+PlaylistRow;
+
+GPtrArray *playlist_snapshot_rows(void);
+GPtrArray *playlist_snapshot_queue(void);
+void playlist_rows_free(GPtrArray *rows);
+
 void playlist_clear(void);
 void playlist_delete(gboolean crop);
 #define playlist_add(filename) playlist_ins(filename, -1)
@@ -50,20 +70,16 @@ gint get_playlist_queue_length(void);
 void playlist_clear_queue(void);
 void playlist_queue_remove(int pos);
 void playlist_queue_move(int oldpos, int newpos);
-int playlist_get_queue_position(PlaylistEntry *entry);
 int playlist_get_playqueue_position_from_playlist_position(int pos);
 int playlist_get_playlist_position_from_playqueue_position(int pos);
 void playlist_eof_reached(void);
 void playlist_set_position(gint pos);
 gint get_playlist_length(void);
 gint get_playlist_position(void);
-gint __get_playlist_position(void);
 gchar *playlist_get_info_text(void);
 int playlist_get_current_length(void);
 gboolean playlist_save(char *filename, gboolean is_pls);
 gboolean playlist_load(gchar * filename);
-GList *get_playlist(void);
-GList *get_queue(void);
 void playlist_start_get_info_thread(void);
 void playlist_stop_get_info_thread();
 void playlist_start_get_info_scan(void);
@@ -97,11 +113,7 @@ gboolean playlist_select_invert(int num);
 gboolean playlist_read_info_selection(void);
 void playlist_read_info(int pos);
 void playlist_set_shuffle(gboolean shuffle);
-
-
-#define PL_LOCK()    pthread_mutex_lock(&playlist_mutex)
-#define PL_UNLOCK()  pthread_mutex_unlock(&playlist_mutex)
-
-extern pthread_mutex_t playlist_mutex;
+gboolean playlist_move_selected_up(void);
+gboolean playlist_move_selected_down(void);
 
 #endif

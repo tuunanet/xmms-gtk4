@@ -35,6 +35,113 @@ GList *get_queue(void)
 	return queued_list;
 }
 
+static void playlist_row_free(PlaylistRow *row)
+{
+	if (!row)
+		return;
+	g_free(row->filename);
+	g_free(row->title);
+	g_free(row);
+}
+
+static GHashTable *playlist_index_map(GList *list)
+{
+	GHashTable *map = g_hash_table_new(g_direct_hash, g_direct_equal);
+	GList *node;
+	gint index = 0;
+
+	for (node = list; node; node = g_list_next(node), index++)
+		g_hash_table_insert(map, node->data, GINT_TO_POINTER(index + 1));
+
+	return map;
+}
+
+static gint playlist_map_lookup(GHashTable *map, gpointer data)
+{
+	return GPOINTER_TO_INT(g_hash_table_lookup(map, data)) - 1;
+}
+
+static PlaylistRow *playlist_row_new(gint position, PlaylistEntry *entry,
+				     gboolean current, gint queue_position)
+{
+	PlaylistRow *row = g_new0(PlaylistRow, 1);
+
+	row->position = position;
+	row->filename = g_strdup(entry->filename);
+	row->title = entry->title ?
+		g_strdup(entry->title) : g_path_get_basename(entry->filename);
+	row->length = entry->length;
+	row->selected = entry->selected;
+	row->current = current;
+	row->queue_position = queue_position;
+	return row;
+}
+
+GPtrArray *playlist_snapshot_rows(void)
+{
+	GPtrArray *rows;
+	GHashTable *queue_index;
+	PlaylistEntry *current;
+	GList *node;
+	gint position = 0;
+
+	rows = g_ptr_array_new_with_free_func((GDestroyNotify) playlist_row_free);
+
+	PL_LOCK();
+	current = playlist_current_locked();
+	queue_index = playlist_index_map(queued_list);
+	for (node = playlist; node; node = g_list_next(node), position++)
+	{
+		PlaylistEntry *entry = node->data;
+		gboolean is_current = current ? entry == current : position == 0;
+
+		g_ptr_array_add(rows,
+				playlist_row_new(position, entry, is_current,
+						 playlist_map_lookup(queue_index,
+								     entry)));
+	}
+	g_hash_table_destroy(queue_index);
+	PL_UNLOCK();
+
+	return rows;
+}
+
+GPtrArray *playlist_snapshot_queue(void)
+{
+	GPtrArray *rows;
+	GHashTable *playlist_index;
+	PlaylistEntry *current;
+	GList *node;
+	gint queue_position = 0;
+
+	rows = g_ptr_array_new_with_free_func((GDestroyNotify) playlist_row_free);
+
+	PL_LOCK();
+	current = playlist_current_locked();
+	playlist_index = playlist_index_map(playlist);
+	for (node = queued_list; node;
+	     node = g_list_next(node), queue_position++)
+	{
+		PlaylistEntry *entry = node->data;
+
+		g_ptr_array_add(rows,
+				playlist_row_new(playlist_map_lookup(playlist_index,
+								     entry),
+						 entry, entry == current,
+						 queue_position));
+	}
+	g_hash_table_destroy(playlist_index);
+	PL_UNLOCK();
+
+	return rows;
+}
+
+void playlist_rows_free(GPtrArray *rows)
+{
+	if (rows)
+		g_ptr_array_free(rows, TRUE);
+}
+
 int __get_playlist_position(void)
 {
 	if (playlist && playlist_current_locked())

@@ -103,13 +103,13 @@ void mainwin_queue_manager_queue_refresh(GtkWidget * widget,
 						gpointer userdata)
 {
 	GtkListBox *qlist = GTK_LIST_BOX(userdata);
-	GList *queue;
+	GPtrArray *rows;
 	GtkScrolledWindow *scroll;
 	GtkAdjustment *adjustment;
 	gdouble value = 0;
-	gint pos = 0;
 	gint row_to_select = -1;
 	gint prev_focus;
+	guint i;
 
 	scroll = mainwin_list_scrolled(qlist);
 	if (scroll)
@@ -120,36 +120,24 @@ void mainwin_queue_manager_queue_refresh(GtkWidget * widget,
 
 	prev_focus = mainwin_list_row_pos(gtk_list_box_get_selected_row(qlist));
 
-	PL_LOCK();
-
 	gtk_list_box_remove_all(qlist);
 
-	for (queue = get_queue(); queue; queue = queue->next) {
-		GtkListBoxRow *row;
-		char *title, *filename, *tmp_buf;
+	rows = playlist_snapshot_queue();
+	for (i = 0; i < rows->len; i++)
+	{
+		PlaylistRow *row = g_ptr_array_index(rows, i);
+		GtkListBoxRow *list_row;
+		char *tmp_buf;
 
-		title = ((PlaylistEntry *) queue->data)->title;
-		filename = ((PlaylistEntry *) queue->data)->filename;
-		if (title)
-			;
-		else if (strchr(filename, '/'))
-			title = strrchr(filename, '/') + 1;
-		else
-			title = filename;
-
-		tmp_buf = g_strdup_printf("%i", pos + 1);
-		row = mainwin_list_row_new(tmp_buf, title, pos);
+		tmp_buf = g_strdup_printf("%u", i + 1);
+		list_row = mainwin_list_row_new(tmp_buf, row->title, (gint) i);
 		g_free(tmp_buf);
-		gtk_list_box_append(qlist, GTK_WIDGET(row));
+		gtk_list_box_append(qlist, GTK_WIDGET(list_row));
 
-		if (prev_focus != -1 &&
-		    prev_focus == playlist_get_playlist_position_from_playqueue_position(pos))
-			row_to_select = pos;
-
-		++pos;
+		if (prev_focus != -1 && prev_focus == (gint) i)
+			row_to_select = (gint) i;
 	}
-
-	PL_UNLOCK();
+	playlist_rows_free(rows);
 
 	gtk_list_box_select_row(qlist, row_to_select != -1 ?
 				gtk_list_box_get_row_at_index(qlist,
