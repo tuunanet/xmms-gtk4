@@ -33,14 +33,7 @@
 #include "libxmms/dirbrowser.h"
 #include "libxmms/configfile.h"
 #include "libxmms/util.h"
-
-
-struct format_info {
-	AFormat format;
-	int frequency;
-	int channels;
-};
-struct format_info input;
+#include "output_core.h"
 
 struct wavhead
 {
@@ -59,6 +52,19 @@ struct wavhead
 	guint32 data_length;
 };
 
+typedef struct
+{
+	FILE *file;
+	AFormat format;
+	int frequency;
+	int channels;
+	OutputCoreFormat input;
+	OutputCoreFormat wav;
+} DiskState;
+
+static DiskState disk_state;
+static output_core *core;
+
 static GtkWidget *configure_win = NULL, *configure_vbox;
 static GtkWidget *path_hbox, *path_label, *path_entry, *path_browse, *path_dirbrowser = NULL;
 static GtkWidget *configure_separator;
@@ -68,10 +74,7 @@ static GtkWidget *use_suffix_toggle = NULL;
 static gboolean use_suffix = FALSE;
 
 static gchar *file_path = NULL;
-static FILE *output_file = NULL;
 static struct wavhead header;
-static guint64 written = 0;
-static AFormat afmt;
 gint ctrlsocket_get_session_id(void);
 
 static void disk_init(void);
@@ -129,13 +132,79 @@ static void disk_init(void)
 		file_path = g_strdup(g_get_home_dir());
 }
 
+static OutputSampleKind disk_sample_kind(AFormat fmt)
+{
+	switch (fmt)
+	{
+		case FMT_U8:
+			return OUTPUT_SAMPLE_U8;
+		case FMT_S8:
+			return OUTPUT_SAMPLE_S8;
+		case FMT_U16_LE:
+		case FMT_U16_BE:
+		case FMT_U16_NE:
+			return OUTPUT_SAMPLE_U16;
+		default:
+			return OUTPUT_SAMPLE_S16;
+	}
+}
+
+static gboolean disk_native_endian(AFormat fmt)
+{
+	if (fmt == FMT_S16_LE || fmt == FMT_U16_LE)
+		return G_BYTE_ORDER == G_LITTLE_ENDIAN;
+	if (fmt == FMT_S16_BE || fmt == FMT_U16_BE)
+		return G_BYTE_ORDER == G_BIG_ENDIAN;
+	return TRUE;
+}
+
+static int disk_write_chunk(void *ctx, const char *buf, int len)
+{
+	DiskState *state = ctx;
+
+	if (!state->file)
+		return 0;
+
+	return (int) fwrite(buf, 1, len, state->file);
+}
+
+static void disk_effect_get_format(void *ctx, OutputCoreFormat *fmt)
+{
+	DiskState *state = ctx;
+
+	*fmt = state->input;
+}
+
+static int disk_effect_process(void *ctx, gpointer *data, int len)
+{
+	DiskState *state = ctx;
+	EffectPlugin *ep = get_current_effect_plugin();
+
+	if (effects_enabled() && ep && ep->mod_samples)
+		len = ep->mod_samples(data, len, state->format,
+				      state->frequency, state->channels);
+
+	output_core_convert(*data, len, &state->input, &state->wav);
+	return len;
+}
+
+static const OutputCoreOps disk_ops = {
+	.write_chunk = disk_write_chunk,
+};
+
+static const OutputCoreEffectOps disk_effect_ops = {
+	.get_format = disk_effect_get_format,
+	.process = disk_effect_process,
+};
+
 static gint disk_open(AFormat fmt, gint rate, gint nch)
 {
 	gchar *filename, *title, *temp;
 	gint pos;
-
-	written = 0;
-	afmt = fmt;
+	OutputCoreFormat in, effect, wav;
+	OutputSampleKind sample;
+	gboolean eight_bit;
+	int sample_bytes;
 
 	if (xmms_check_realtime_priority())
 	{
@@ -169,10 +238,10 @@ static gint disk_open(AFormat fmt, gint rate, gint nch)
 	filename = g_strdup_printf("%s/%s.wav", file_path, g_basename(title));
 	g_free(title);
 
-	output_file = fopen(filename, "wb");
+	disk_state.file = fopen(filename, "wb");
 	g_free(filename);
 
-	if (!output_file)
+	if (!disk_state.file)
 		return 0;
 
 	memcpy(&header.main_chunk, "RIFF", 4);
@@ -191,113 +260,76 @@ static gint disk_open(AFormat fmt, gint rate, gint nch)
 	header.byte_p_spl = GUINT16_TO_LE((GUINT16_FROM_LE(header.bit_p_spl) / (8 / nch)));
 	memcpy(&header.data_chunk, "data", 4);
 	header.data_length = GUINT32_TO_LE(0);
-	fwrite(&header, sizeof (struct wavhead), 1, output_file);
+	fwrite(&header, sizeof (struct wavhead), 1, disk_state.file);
 
-	input.format = fmt;
-	input.frequency = rate;
-	input.channels = nch;
+	disk_state.format = fmt;
+	disk_state.frequency = rate;
+	disk_state.channels = nch;
+	eight_bit = fmt == FMT_U8 || fmt == FMT_S8;
+	sample_bytes = eight_bit ? 1 : 2;
+	sample = eight_bit ? OUTPUT_SAMPLE_U8 : OUTPUT_SAMPLE_S16;
+
+	output_core_format_set(&in, fmt, rate, nch, rate * nch * sample_bytes,
+			       disk_sample_kind(fmt),
+			       disk_native_endian(fmt));
+	output_core_format_set(&effect, fmt, rate, nch,
+			       rate * nch * sample_bytes,
+			       disk_sample_kind(fmt),
+			       disk_native_endian(fmt));
+	output_core_format_set(&wav, 0, rate, nch, rate * nch * sample_bytes,
+			       sample,
+			       G_BYTE_ORDER == G_LITTLE_ENDIAN);
+	disk_state.input = in;
+	disk_state.wav = wav;
+
+	if (!core)
+	{
+		core = output_core_new(&disk_ops, &disk_state);
+		output_core_set_effects(core, &disk_effect_ops, &disk_state);
+	}
+	output_core_set_formats(core, &in, &effect, &wav);
+	output_core_set_written_bps(core, in.bps);
+
+	if (!output_core_start(core, 64 * 1024, 0, 0, 8192, FALSE, TRUE))
+	{
+		disk_close();
+		return 0;
+	}
 
 	return 1;
 }
 
-static void convert_buffer(gpointer buffer, gint length)
-{
-	gint i;
-
-	if (afmt == FMT_S8)
-	{
-		guint8 *ptr1 = buffer;
-		gint8 *ptr2 = buffer;
-
-		for (i = 0; i < length; i++)
-			*(ptr1++) = *(ptr2++) ^ 128;
-	}
-	if (afmt == FMT_S16_BE)
-	{
-		gint16 *ptr = buffer;
-
-		for (i = 0; i < length >> 1; i++, ptr++)
-			*ptr = GUINT16_SWAP_LE_BE(*ptr);
-	}
-	if (afmt == FMT_S16_NE)
-	{
-		gint16 *ptr = buffer;
-
-		for (i = 0; i < length >> 1; i++, ptr++)
-			*ptr = GINT16_TO_LE(*ptr);
-	}
-	if (afmt == FMT_U16_BE)
-	{
-		gint16 *ptr1 = buffer;
-		guint16 *ptr2 = buffer;
-
-		for (i = 0; i < length >> 1; i++, ptr2++)
-			*(ptr1++) = GINT16_TO_LE(GUINT16_FROM_BE(*ptr2) ^ 32768);
-	}
-	if (afmt == FMT_U16_LE)
-	{
-		gint16 *ptr1 = buffer;
-		guint16 *ptr2 = buffer;
-
-		for (i = 0; i < length >> 1; i++, ptr2++)
-			*(ptr1++) = GINT16_TO_LE(GUINT16_FROM_LE(*ptr2) ^ 32768);
-	}
-	if (afmt == FMT_U16_NE)
-	{
-		gint16 *ptr1 = buffer;
-		guint16 *ptr2 = buffer;
-
-		for (i = 0; i < length >> 1; i++, ptr2++)
-			*(ptr1++) = GINT16_TO_LE((*ptr2) ^ 32768);
-	}
-}
-
 static void disk_write(void *ptr, gint length)
 {
-	AFormat new_format;
-	int new_frequency, new_channels;
-	EffectPlugin *ep;
-
-	new_format = input.format;
-	new_frequency = input.frequency;
-	new_channels = input.channels;
-
-	ep = get_current_effect_plugin();
-	if ( effects_enabled() && ep && ep->query_format ) {
-		ep->query_format(&new_format,&new_frequency,&new_channels);
-	}
-
-	if ( effects_enabled() && ep && ep->mod_samples ) {
-		length = ep->mod_samples(&ptr,length,
-					input.format,
-					input.frequency,
-					input.channels );
-	}
-
-	if (afmt == FMT_S8 || afmt == FMT_S16_BE ||
-	    afmt == FMT_U16_LE || afmt == FMT_U16_BE || afmt == FMT_U16_NE)
-		convert_buffer(ptr, length);
-#ifdef WORDS_BIGENDIAN
-	if (afmt == FMT_S16_NE)
-		convert_buffer(ptr, length);
-#endif
-	written += fwrite(ptr, 1, length, output_file);
+	if (core)
+		output_core_write(core, ptr, length);
 }
 
 static void disk_close(void)
 {
-	if (output_file)
+	guint64 written = 0;
+
+	if (core)
+	{
+		output_core_pause(core, FALSE);
+		output_core_drain(core);
+		output_core_stop(core);
+		written = output_core_output_bytes(core);
+		output_core_destroy(core);
+		core = NULL;
+	}
+
+	if (disk_state.file)
 	{
 		header.length = GUINT32_TO_LE(written + sizeof (struct wavhead) - 8);
 
 		header.data_length = GUINT32_TO_LE(written);
-		fseek(output_file, 0, SEEK_SET);
-		fwrite(&header, sizeof (struct wavhead), 1, output_file);
+		fseek(disk_state.file, 0, SEEK_SET);
+		fwrite(&header, sizeof (struct wavhead), 1, disk_state.file);
 
-		fclose(output_file);
-		written = 0;
+		fclose(disk_state.file);
+		disk_state.file = NULL;
 	}
-	output_file = NULL;
 }
 
 static void disk_flush(gint time)
@@ -306,28 +338,36 @@ static void disk_flush(gint time)
 
 static void disk_pause(short p)
 {
+	if (core)
+		output_core_pause(core, p);
 }
 
 static gint disk_free(void)
 {
-	return 1000000;
+	if (!core)
+		return 0;
+	return output_core_free(core);
 }
 
 static gint disk_playing(void)
 {
-	return 0;
+	if (!core)
+		return 0;
+	return output_core_playing(core);
 }
 
 static gint disk_get_written_time(void)
 {
-	if(header.byte_p_sec != 0)
-		return (gint) ((written * 1000) / header.byte_p_sec);
-	return 0;
+	if (!core)
+		return 0;
+	return output_core_written_time(core);
 }
 
 static gint disk_get_output_time(void)
 {
-	return disk_get_written_time();
+	if (!core)
+		return 0;
+	return output_core_output_time(core);
 }
 
 static void path_dirbrowser_cb(gchar * dir)

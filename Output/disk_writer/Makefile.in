@@ -55,7 +55,7 @@ am__strip_dir = `echo $$p | sed -e 's|^.*/||'`;
 am__installdirs = "$(DESTDIR)$(libdir)"
 libLTLIBRARIES_INSTALL = $(INSTALL)
 LTLIBRARIES = $(lib_LTLIBRARIES)
-libdisk_writer_la_DEPENDENCIES =
+libdisk_writer_la_DEPENDENCIES = ../core/liboutputcore.la
 am_libdisk_writer_la_OBJECTS = disk_writer.lo
 libdisk_writer_la_OBJECTS = $(am_libdisk_writer_la_OBJECTS)
 DEFAULT_INCLUDES = -I. -I$(srcdir) -I$(top_builddir) -I$(top_builddir)/xmms
@@ -269,9 +269,9 @@ target_alias = @target_alias@
 xmmsdir = @xmmsdir@
 lib_LTLIBRARIES = libdisk_writer.la
 libdisk_writer_la_LDFLAGS = @PLUGIN_LDFLAGS@
-libdisk_writer_la_LIBADD = @GTK_LIBS@
+libdisk_writer_la_LIBADD = ../core/liboutputcore.la @GTK_LIBS@ @PTHREAD_LIBS@
 libdisk_writer_la_SOURCES = disk_writer.c
-INCLUDES = @GTK_CFLAGS@ -I$(top_builddir)/intl -I$(top_srcdir)
+INCLUDES = @GTK_CFLAGS@ -I$(top_builddir)/intl -I$(top_srcdir) -I$(top_srcdir)/Output/core
 all: all-am
 
 .SUFFIXES:

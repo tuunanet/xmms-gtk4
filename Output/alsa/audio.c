@@ -24,23 +24,21 @@
 #include "alsa.h"
 #include "mixer.h"
 #include "pcm.h"
-#include "pcm-state.h"
 #include "output_core.h"
+#include <poll.h>
 #include <pthread.h>
 #include <libxmms/xconvert.h>
 
-static gboolean going, paused;
-static pthread_t audio_thread;
-static gboolean pause_request;
+static gboolean paused;
 static output_core *core;
 
 static struct xmms_convert_buffers *convertb;
 
-static void alsa_write_audio(char *data, int length);
+static pthread_mutex_t alsa_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 int alsa_playing(void)
 {
-	if (!going || paused || alsa_pcm == NULL)
+	if (!core || !output_core_is_going(core) || paused || alsa_pcm == NULL)
 		return FALSE;
 
 	return snd_pcm_state(alsa_pcm) == SND_PCM_STATE_RUNNING;
@@ -74,22 +72,23 @@ static void alsa_sync_core_formats(void)
 	if (!core || !alsa_inputf || !alsa_effectf || !alsa_outputf)
 		return;
 
-	output_core_format_set(&in, alsa_inputf->xmms_format, alsa_inputf->format,
-			       alsa_inputf->rate, alsa_inputf->channels, alsa_inputf->bps,
+	output_core_format_set(&in, alsa_inputf->format, alsa_inputf->rate,
+			       alsa_inputf->channels, alsa_inputf->bps,
 			       alsa_sample_kind(alsa_inputf->format),
 			       alsa_native_endian(alsa_inputf->format));
-	output_core_format_set(&eff, alsa_effectf->xmms_format, alsa_effectf->format,
-			       alsa_effectf->rate, alsa_effectf->channels, alsa_effectf->bps,
+	output_core_format_set(&eff, alsa_effectf->format, alsa_effectf->rate,
+			       alsa_effectf->channels, alsa_effectf->bps,
 			       alsa_sample_kind(alsa_effectf->format),
 			       alsa_native_endian(alsa_effectf->format));
-	output_core_format_set(&out, alsa_outputf->xmms_format, alsa_outputf->format,
-			       alsa_outputf->rate, alsa_outputf->channels, alsa_outputf->bps,
+	output_core_format_set(&out, alsa_outputf->format, alsa_outputf->rate,
+			       alsa_outputf->channels, alsa_outputf->bps,
 			       alsa_sample_kind(alsa_outputf->format),
 			       alsa_native_endian(alsa_outputf->format));
 
 	output_core_set_formats(core, &in, &eff, &out);
 	output_core_set_written_bps(core, alsa_inputf->bps);
 }
+
 int alsa_free(void)
 {
 	if (!core)
@@ -118,22 +117,25 @@ static void alsa_do_pause(gboolean p)
 void alsa_pause(short p)
 {
 	alsa_debug("alsa_pause");
-	pause_request = p;
+	if (core)
+		output_core_pause(core, p);
 }
 
 void alsa_close(void)
 {
-	if (!going && !core)
+	if (!core && !convertb && !alsa_inputf)
 		return;
 
 	alsa_debug("Closing device");
 
-	going = 0;
 	if (core)
 	{
-		pthread_join(audio_thread, NULL);
 		output_core_stop(core);
+		output_core_destroy(core);
+		core = NULL;
 	}
+	else
+		alsa_close_pcm();
 
 	alsa_cleanup_mixer();
 
@@ -143,24 +145,27 @@ void alsa_close(void)
 
 	alsa_save_config();
 
-	if (core)
-	{
-		output_core_destroy(core);
-		core = NULL;
-	}
-
 	if (alsa_cfg.debug)
 		snd_output_close(alsa_logs);
 	alsa_debug("Device closed");
 }
 
-static int alsa_reopen(struct snd_format *f)
+static gboolean alsa_reopen(void *ctx)
 {
+	(void) ctx;
+
+	pthread_mutex_lock(&alsa_mutex);
 	output_core_note_format_change(core);
-
 	alsa_close_pcm();
+	if (alsa_setup(alsa_effectf) < 0)
+	{
+		pthread_mutex_unlock(&alsa_mutex);
+		return FALSE;
+	}
+	alsa_sync_core_formats();
+	pthread_mutex_unlock(&alsa_mutex);
 
-	return alsa_setup(f);
+	return TRUE;
 }
 
 void alsa_flush(int time)
@@ -175,29 +180,34 @@ void alsa_flush(int time)
 
 static void alsa_flush_pcm(void *ctx)
 {
-	(void)ctx;
+	(void) ctx;
+	pthread_mutex_lock(&alsa_mutex);
 	if (alsa_pcm)
 	{
 		snd_pcm_drop(alsa_pcm);
 		snd_pcm_prepare(alsa_pcm);
 	}
+	pthread_mutex_unlock(&alsa_mutex);
 }
 
 static int alsa_device_buffer_used(void *ctx)
 {
 	snd_pcm_sframes_t delay;
+	int used = 0;
 
-	(void)ctx;
+	(void) ctx;
 
-	if (!alsa_pcm || snd_pcm_delay(alsa_pcm, &delay))
-		return 0;
+	pthread_mutex_lock(&alsa_mutex);
+	if (alsa_pcm && !paused && !snd_pcm_delay(alsa_pcm, &delay))
+		used = snd_pcm_frames_to_bytes(alsa_pcm, delay);
+	pthread_mutex_unlock(&alsa_mutex);
 
-	return snd_pcm_frames_to_bytes(alsa_pcm, delay);
+	return used;
 }
 
 int alsa_get_output_time(void)
 {
-	if (!going || alsa_pcm == NULL)
+	if (!core || !output_core_is_going(core) || alsa_pcm == NULL)
 		return 0;
 
 	return output_core_output_time(core);
@@ -205,63 +215,74 @@ int alsa_get_output_time(void)
 
 int alsa_get_written_time(void)
 {
-	if (!going)
+	if (!core)
 		return 0;
 	return output_core_written_time(core);
 }
 
-static void alsa_do_write(gpointer data, int length)
+static void alsa_effect_get_format(void *ctx, OutputCoreFormat *fmt)
 {
+	AFormat format;
+	int frequency, channels;
 	EffectPlugin *ep = NULL;
-	int new_freq;
-	int new_chn;
-	AFormat f;
+	struct snd_format *eff;
 
-	if (paused)
+	(void) ctx;
+
+	if (!alsa_inputf || !alsa_effectf)
 		return;
 
-	new_freq = alsa_inputf->rate;
-	new_chn = alsa_inputf->channels;
-	f = alsa_inputf->xmms_format;
-
+	format = alsa_inputf->xmms_format;
+	frequency = alsa_inputf->rate;
+	channels = alsa_inputf->channels;
 	if (effects_enabled() && (ep = get_current_effect_plugin()) &&
 	    ep->query_format)
-		ep->query_format(&f, &new_freq, &new_chn);
+		ep->query_format(&format, &frequency, &channels);
 
-	if (f != alsa_effectf->xmms_format || new_freq != alsa_effectf->rate ||
-	    new_chn != alsa_effectf->channels)
+	if (format != alsa_effectf->xmms_format ||
+	    frequency != alsa_effectf->rate ||
+	    channels != alsa_effectf->channels)
 	{
 		alsa_debug("Changing audio format for effect plugin");
 		g_free(alsa_effectf);
-		alsa_effectf = snd_format_from_xmms(f, new_freq, new_chn);
-		if (alsa_reopen(alsa_effectf) < 0)
-		{
-			going = FALSE;
-			return;
-		}
-		alsa_sync_core_formats();
+		alsa_effectf = snd_format_from_xmms(format, frequency, channels);
 	}
 
-	if (ep)
-		length = ep->mod_samples(&data, length,
+	eff = alsa_effectf;
+	output_core_format_set(fmt, eff->format, eff->rate, eff->channels,
+			       eff->bps, alsa_sample_kind(eff->format),
+			       alsa_native_endian(eff->format));
+}
+
+static int alsa_effect_process(void *ctx, gpointer *data, int length)
+{
+	EffectPlugin *ep = NULL;
+	gpointer buf = *data;
+
+	(void) ctx;
+
+	if (effects_enabled() && (ep = get_current_effect_plugin()) &&
+	    ep->mod_samples)
+		length = ep->mod_samples(&buf, length,
 					 alsa_inputf->xmms_format,
 					 alsa_inputf->rate,
 					 alsa_inputf->channels);
 
 	if (alsa_convert_func != NULL)
-		length = alsa_convert_func(convertb, &data, length);
+		length = alsa_convert_func(convertb, &buf, length);
 	if (alsa_stereo_convert_func != NULL)
-		length = alsa_stereo_convert_func(convertb, &data, length);
+		length = alsa_stereo_convert_func(convertb, &buf, length);
 	if (alsa_frequency_convert_func != NULL)
-		length = alsa_frequency_convert_func(convertb, &data, length,
+		length = alsa_frequency_convert_func(convertb, &buf, length,
 						     alsa_effectf->rate,
 						     alsa_outputf->rate);
 
 	if (alsa_cfg.soft_volume)
-		alsa_volume_adjust(data, length, alsa_outputf->xmms_format,
+		alsa_volume_adjust(buf, length, alsa_outputf->xmms_format,
 				   alsa_outputf->channels);
 
-	alsa_write_audio(data, length);
+	*data = buf;
+	return length;
 }
 
 void alsa_write(gpointer data, int length)
@@ -270,9 +291,19 @@ void alsa_write(gpointer data, int length)
 		output_core_write(core, data, length);
 }
 
-static void alsa_write_audio(char *data, int length)
+static int alsa_write_chunk(void *ctx, const char *data, int length)
 {
 	snd_pcm_sframes_t written_frames;
+	int total = 0;
+
+	(void) ctx;
+
+	pthread_mutex_lock(&alsa_mutex);
+	if (!alsa_pcm)
+	{
+		pthread_mutex_unlock(&alsa_mutex);
+		return 0;
+	}
 
 	while (length > 0)
 	{
@@ -285,115 +316,113 @@ static void alsa_write_audio(char *data, int length)
 							      written_frames);
 			length -= written;
 			data += written;
-			output_core_add_output_bytes(core, written);
+			total += written;
 		}
 		else
 		{
-			int err = alsa_handle_error((int)written_frames);
+			int err = alsa_handle_error((int) written_frames);
 			if (err < 0)
 			{
-				g_warning("alsa_write_audio(): write error: %s",
+				g_warning("alsa_write_chunk(): write error: %s",
 					  snd_strerror(-err));
 				break;
 			}
 		}
 	}
+	pthread_mutex_unlock(&alsa_mutex);
+
+	return total;
 }
 
-static void alsa_write_out_thread_data(void)
+static gboolean alsa_wait_writable(void *ctx, int timeout_us)
 {
-	int length, avail, span;
-	char *data;
+	gboolean ready = FALSE;
+	struct pollfd *pfds;
+	unsigned short *revents;
+	int npfds, i, timeout_ms;
 
-	length = MIN(alsa_hw_period_size_in, output_core_ring_used(core));
-	avail = snd_pcm_frames_to_bytes(alsa_pcm, alsa_get_avail());
-	length = MIN(length, avail);
-	while (length > 0)
+	(void) ctx;
+
+	timeout_ms = timeout_us / 1000;
+	if (timeout_ms < 1)
+		timeout_ms = 1;
+
+	pthread_mutex_lock(&alsa_mutex);
+	if (!alsa_pcm)
+		goto out;
+	if (snd_pcm_state(alsa_pcm) == SND_PCM_STATE_PREPARED)
 	{
-		data = output_core_ring_span(core, length, &span);
-		if (span <= 0)
-			break;
-		alsa_do_write(data, span);
-		output_core_ring_consume(core, span);
-		length -= span;
+		ready = TRUE;
+		goto out;
 	}
-}
 
-static void *alsa_loop(void *arg)
-{
-	int npfds = snd_pcm_poll_descriptors_count(alsa_pcm);
-	struct pollfd *pfds = NULL;
-	unsigned short *revents = NULL;
-	int flush_time;
-
-	(void)arg;
-
+	npfds = snd_pcm_poll_descriptors_count(alsa_pcm);
 	if (npfds <= 0)
-		goto _error;
+	{
+		ready = TRUE;
+		goto out;
+	}
+
 	pfds = g_new0(struct pollfd, npfds);
 	revents = g_new0(unsigned short, npfds);
-	while (going && alsa_pcm)
+	snd_pcm_poll_descriptors(alsa_pcm, pfds, npfds);
+	if (poll(pfds, npfds, timeout_ms) > 0)
 	{
-		int filled;
-
-		output_core_prebuffer_tick(core);
-		filled = output_core_ring_used(core);
-		AlsaPcmAction action = alsa_pcm_action(
-			paused, output_core_is_prebuffering(core),
-			filled > alsa_hw_period_size_in,
-			snd_pcm_state(alsa_pcm) == SND_PCM_STATE_PREPARED);
-
-		if (action == ALSA_PCM_WRITE)
-			alsa_write_out_thread_data();
-		else if (action == ALSA_PCM_POLL)
-		{
-			snd_pcm_poll_descriptors(alsa_pcm, pfds, npfds);
-			if (poll(pfds, npfds, 10) > 0)
+		snd_pcm_poll_descriptors_revents(alsa_pcm, pfds, npfds,
+						 revents);
+		for (i = 0; i < npfds; i++)
+			if (revents[i] & POLLOUT)
 			{
-				int i;
-				snd_pcm_poll_descriptors_revents(alsa_pcm, pfds,
-								 npfds, revents);
-				for (i = 0; i < npfds; i++)
-					if (revents[i] & POLLOUT)
-					{
-						alsa_write_out_thread_data();
-						break;
-					}
+				ready = TRUE;
+				break;
 			}
-		}
-		else
-			xmms_usleep(10000);
-
-		if (pause_request != paused)
-			alsa_do_pause(pause_request);
-
-		if (output_core_flush_pending(core))
-		{
-			flush_time = output_core_flush_time(core);
-			output_core_flush_apply(core, flush_time,
-						(guint64)flush_time *
-						alsa_inputf->bps / 1000,
-						TRUE, TRUE);
-		}
 	}
-
- _error:
 	g_free(pfds);
 	g_free(revents);
-	alsa_close_pcm();
-	pthread_exit(NULL);
+
+out:
+	pthread_mutex_unlock(&alsa_mutex);
+	return ready;
+}
+
+static void alsa_pause_begin(void *ctx)
+{
+	(void) ctx;
+	pthread_mutex_lock(&alsa_mutex);
+	alsa_do_pause(TRUE);
+	pthread_mutex_unlock(&alsa_mutex);
+}
+
+static void alsa_unpause(void *ctx)
+{
+	(void) ctx;
+	pthread_mutex_lock(&alsa_mutex);
+	alsa_do_pause(FALSE);
+	pthread_mutex_unlock(&alsa_mutex);
 }
 
 static void alsa_close_device(void *ctx)
 {
-	(void)ctx;
+	(void) ctx;
+	pthread_mutex_lock(&alsa_mutex);
 	alsa_close_pcm();
+	pthread_mutex_unlock(&alsa_mutex);
 }
 
 static const OutputCoreOps alsa_ops = {
+	.write_chunk = alsa_write_chunk,
 	.device_buffer_used = alsa_device_buffer_used,
+	.wait_writable = alsa_wait_writable,
+	.reopen = alsa_reopen,
+	.pause_begin = alsa_pause_begin,
+	.unpause = alsa_unpause,
 	.flush_begin = alsa_flush_pcm,
 	.close_device = alsa_close_device,
+};
+
+static const OutputCoreEffectOps alsa_effect_ops = {
+	.get_format = alsa_effect_get_format,
+	.process = alsa_effect_process,
 };
 
 int alsa_open(AFormat fmt, int rate, int nch)
@@ -419,14 +448,15 @@ int alsa_open(AFormat fmt, int rate, int nch)
 	convertb = xmms_convert_buffers_new();
 
 	if (!core)
+	{
 		core = output_core_new(&alsa_ops, NULL);
+		output_core_set_effects(core, &alsa_effect_ops, NULL);
+	}
 	alsa_sync_core_formats();
 
-	going = TRUE;
 	paused = FALSE;
-	pause_request = FALSE;
 
-	thread_buffer_size = (guint64)alsa_cfg.thread_buffer_time *
+	thread_buffer_size = (guint64) alsa_cfg.thread_buffer_time *
 		alsa_inputf->bps / 1000;
 	if (thread_buffer_size < alsa_hw_buffer_size)
 		thread_buffer_size = alsa_hw_buffer_size * 2;
@@ -438,9 +468,12 @@ int alsa_open(AFormat fmt, int rate, int nch)
 	thread_buffer_size += alsa_hw_buffer_size;
 	thread_buffer_size -= thread_buffer_size % alsa_hw_period_size;
 
-	output_core_start(core, thread_buffer_size, prebuffer_size, 0,
-			  alsa_hw_period_size_in, FALSE, FALSE);
+	if (!output_core_start(core, thread_buffer_size, prebuffer_size, 0,
+			       alsa_hw_period_size_in, FALSE, TRUE))
+	{
+		alsa_close();
+		return 0;
+	}
 
-	pthread_create(&audio_thread, NULL, alsa_loop, NULL);
 	return 1;
 }

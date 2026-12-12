@@ -56,7 +56,6 @@ EXTRA_DIST = \
 	tests/fixture-input-plugin.c \
 	tests/fixture-output-plugin.c \
 	tests/test-app-icon.c \
-	tests/test-alsa-pcm-state.c \
 	tests/test-alsa-volume.c \
 	tests/test-bitmap-font.c \
 	tests/test-charset-repair.c \
@@ -104,6 +103,7 @@ EXTRA_DIST = \
 	tests/test-outputplugin.c \
 	tests/test-output-pacing.c \
 	tests/test-output-core.c \
+	tests/test-output-convert.c \
 	tests/test-bare-launch.sh \
 	tests/test-package-recipes.sh \
 	tests/test-plugin-linkage.sh \

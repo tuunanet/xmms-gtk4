@@ -57,8 +57,8 @@ libLTLIBRARIES_INSTALL = $(INSTALL)
 LTLIBRARIES = $(lib_LTLIBRARIES)
 libALSA_la_DEPENDENCIES = ../core/liboutputcore.la
 am__libALSA_la_SOURCES_DIST = alsa.c alsa.h about.c audio.c mixer.c \
-	mixer.h pcm.c pcm.h pcm-state.c pcm-state.h configure.c init.c
-am__objects_1 = alsa.lo about.lo audio.lo mixer.lo pcm.lo pcm-state.lo \
+	mixer.h pcm.c pcm.h configure.c init.c
+am__objects_1 = alsa.lo about.lo audio.lo mixer.lo pcm.lo \
 	configure.lo init.lo
 @HAVE_ALSA_TRUE@am__objects_2 = $(am__objects_1)
 am_libALSA_la_OBJECTS = $(am__objects_2)
@@ -279,7 +279,6 @@ about.c \
 audio.c \
 mixer.c mixer.h \
 pcm.c pcm.h \
-pcm-state.c pcm-state.h \
 configure.c \
 init.c
 
@@ -367,7 +366,6 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/audio.Plo@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mixer.Plo@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/pcm.Plo@am__quote@
-@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/pcm-state.Plo@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/configure.Plo@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/init.Plo@am__quote@
 
