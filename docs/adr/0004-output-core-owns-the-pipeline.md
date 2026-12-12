@@ -14,6 +14,8 @@ core owns the ring positions, prebuffer, pause and flush state machines,
 written/output accounting and the worker thread. `write_chunk(ctx, buf, len)`
 returns the bytes the device accepted; the core advances the read index and
 adds to `output_bytes`, so adapters no longer touch ring spans or counters.
+Zero or a negative return means the device took nothing: the core clears
+`going`, so a failed write stops the pipeline instead of retrying forever.
 The adapter owns the device write and any device-side lock.
 
 The effect and convert stage moved producer-side behind
@@ -40,7 +42,9 @@ without a thread.
 - `output_core_stop()` clears `going`, joins the worker, then calls
   `close_device`. It does not play the ring out.
 - Sinks that must not lose buffered data call `output_core_drain()` before
-  stop. Disk Writer does this so the final ring chunks reach the file.
+  stop. It returns `TRUE` when the ring empties and `FALSE` when a failed
+  write leaves audio undrained; Disk Writer drains so the final chunks reach
+  the file and warns when the drain fails.
 - A deferred `output_core_flush()` waits for the worker to apply it. Applying
   a flush drops the device buffer and resets the ring; it does not play the
   old audio out. Non-deferred flush applies immediately.

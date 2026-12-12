@@ -8,10 +8,11 @@ LDLIBS += $(shell pkg-config --libs gtk4)
 
 .PHONY: check clean test-bare-launch test-c-lint test-comment-guard test-file-length-guard test-intl-generated-sources test-package-recipes test-plugin-linkage test-release-tools test-eq-presets-isolation test-eq-preset-incomplete test-vis-redraw
 
-check: test-bare-launch test-xentry test-util-header test-output-core test-output-convert test-filebrowser test-font-load test-equalizer-presets test-eq-preset-incomplete test-equalizer-window test-prefplugin test-eq-presets-isolation test-bitmap-font test-playlist-font-scale test-popup-position test-popup-interaction test-save-dialog test-menu-popup test-keyboard-shortcuts test-pluginenum test-outputplugin test-output-pacing test-alsa-volume test-mpg123-file-duration test-mpg123-fileinfo test-mpg123-stream-position test-hidpi-scale test-hidpi-startup test-dock-resnap test-playlist-wheel test-skinnedwin-layout test-app-icon test-golden-parity test-charset-repair test-playlist-model test-text-filter test-ctrlproto test-vis-redraw test-c-lint test-comment-guard test-file-length-guard test-intl-generated-sources test-package-recipes test-plugin-linkage test-release-tools
+check: test-bare-launch test-xentry test-util-header test-output-core test-output-drain test-output-convert test-filebrowser test-font-load test-equalizer-presets test-eq-preset-incomplete test-equalizer-window test-prefplugin test-eq-presets-isolation test-bitmap-font test-playlist-font-scale test-popup-position test-popup-interaction test-save-dialog test-menu-popup test-keyboard-shortcuts test-pluginenum test-outputplugin test-output-pacing test-alsa-volume test-mpg123-file-duration test-mpg123-fileinfo test-mpg123-stream-position test-hidpi-scale test-hidpi-startup test-dock-resnap test-playlist-wheel test-skinnedwin-layout test-app-icon test-golden-parity test-charset-repair test-playlist-model test-text-filter test-ctrlproto test-vis-redraw test-c-lint test-comment-guard test-file-length-guard test-intl-generated-sources test-package-recipes test-plugin-linkage test-release-tools
 	./test-xentry
 	./test-util-header
 	./test-output-core
+	./test-output-drain
 	./test-output-convert
 	./test-filebrowser
 	./test-font-load
@@ -203,6 +204,11 @@ test-output-core: LDFLAGS += -Wl,--gc-sections
 test-output-core: $(srcdir)/test-output-core.c $(top_srcdir)/Output/core/output_core.c $(top_srcdir)/Output/core/output_convert.c $(top_srcdir)/Output/core/output_pump.c $(top_srcdir)/Output/core/output_core.h $(top_srcdir)/Output/core/output_core_internal.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $(srcdir)/test-output-core.c $(top_srcdir)/Output/core/output_core.c $(top_srcdir)/Output/core/output_convert.c $(top_srcdir)/Output/core/output_pump.c $(LDLIBS) -lpthread
 
+test-output-drain: override CFLAGS += -ffunction-sections -fdata-sections -I$(top_srcdir)/Output/core
+test-output-drain: LDFLAGS += -Wl,--gc-sections
+test-output-drain: $(srcdir)/test-output-drain.c $(top_srcdir)/Output/core/output_core.c $(top_srcdir)/Output/core/output_convert.c $(top_srcdir)/Output/core/output_pump.c $(top_srcdir)/Output/core/output_core.h $(top_srcdir)/Output/core/output_core_internal.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $(srcdir)/test-output-drain.c $(top_srcdir)/Output/core/output_core.c $(top_srcdir)/Output/core/output_convert.c $(top_srcdir)/Output/core/output_pump.c $(LDLIBS) -lpthread
+
 test-output-convert: override CFLAGS += -ffunction-sections -fdata-sections -I$(top_srcdir)/Output/core
 test-output-convert: LDFLAGS += -Wl,--gc-sections
 test-output-convert: $(srcdir)/test-output-convert.c $(top_srcdir)/Output/core/output_core.c $(top_srcdir)/Output/core/output_convert.c $(top_srcdir)/Output/core/output_pump.c $(top_srcdir)/Output/core/output_core.h $(top_srcdir)/Output/core/output_core_internal.h
@@ -259,4 +265,4 @@ test-release-tools:
 	$(srcdir)/test-release-tools.sh $(top_srcdir)
 
 clean:
-	rm -rf test-xentry test-util-header test-output-core test-output-convert test-filebrowser test-font-load test-equalizer-presets test-eq-preset-incomplete test-equalizer-window test-prefplugin test-bitmap-font test-playlist-font-scale test-popup-position test-popup-interaction test-save-dialog mini-wm test-menu-popup test-keyboard-shortcuts test-pluginenum test-outputplugin test-output-pacing test-alsa-volume test-mpg123-file-duration test-mpg123-fileinfo test-mpg123-stream-position test-hidpi-scale test-hidpi-startup test-dock-resnap test-playlist-wheel test-skinnedwin-layout test-app-icon test-golden-parity test-charset-repair test-playlist-model test-text-filter test-ctrlproto test-vis-redraw test-plugins test-outputplugin-plugins
+	rm -rf test-xentry test-util-header test-output-core test-output-drain test-output-convert test-filebrowser test-font-load test-equalizer-presets test-eq-preset-incomplete test-equalizer-window test-prefplugin test-bitmap-font test-playlist-font-scale test-popup-position test-popup-interaction test-save-dialog mini-wm test-menu-popup test-keyboard-shortcuts test-pluginenum test-outputplugin test-output-pacing test-alsa-volume test-mpg123-file-duration test-mpg123-fileinfo test-mpg123-stream-position test-hidpi-scale test-hidpi-startup test-dock-resnap test-playlist-wheel test-skinnedwin-layout test-app-icon test-golden-parity test-charset-repair test-playlist-model test-text-filter test-ctrlproto test-vis-redraw test-plugins test-outputplugin-plugins

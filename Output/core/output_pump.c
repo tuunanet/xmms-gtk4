@@ -31,8 +31,13 @@ static gboolean read_chunk(output_core *core, int budget)
 		written = core->ops->write_chunk(core->ctx,
 						 core->buffer + core->rd_index,
 						 span);
+		/* Nothing accepted: the device failed. Stop instead of retrying
+		 * forever with a full ring. */
 		if (written <= 0)
+		{
+			core->going = FALSE;
 			break;
+		}
 
 		core->rd_index = (core->rd_index + written) %
 			core->buffer_size;
